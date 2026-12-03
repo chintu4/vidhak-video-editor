@@ -11,14 +11,12 @@
     :root {
       --bg: #0a0d0b;
       --surface: #111614;
-      --surface-2: #151b18;
+      --surface-2: #161d1a;
       --border: rgba(244, 241, 234, 0.1);
       --border-strong: rgba(244, 241, 234, 0.18);
       --text: #f4f1ea;
       --dim: #a9b2ab;
-      --dim-2: #828c85;
       --amber: #e0a34a;
-      --amber-dim: rgba(224, 163, 74, 0.14);
       --mint: #7fbfa1;
       --font-display: "Instrument Serif", Georgia, serif;
       --font-body: "IBM Plex Sans", -apple-system, sans-serif;
@@ -64,9 +62,9 @@
     .brand__mark svg { width: 13px; height: 13px; }
     .status-pill {
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--mint);
-      padding: 6px 12px;
+      padding: 5px 12px;
       border-radius: 999px;
       border: 1px solid var(--border-strong);
     }
@@ -75,18 +73,22 @@
       display: grid;
       grid-template-columns: 1.25fr 1fr;
       gap: 18px;
-      padding: 20px 24px;
-      max-width: 1440px;
+      padding: 18px 24px;
+      max-width: 1400px;
       width: 100%;
       margin: 0 auto;
+      min-height: 0;
     }
     @media (max-width: 960px) { .workspace { grid-template-columns: 1fr; } }
-    .left-col { display: flex; flex-direction: column; gap: 18px; }
     .panel {
       background: var(--surface);
       border: 1px solid var(--border-strong);
       border-radius: 14px;
-      padding: 20px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 0;
     }
     .dropzone {
       border: 1px dashed var(--border-strong);
@@ -103,22 +105,41 @@
       color: var(--amber);
       margin: 0 0 10px;
     }
-    h1 { font-family: var(--font-display); font-weight: 400; font-size: 40px; line-height: 1.08; margin: 0; }
+    h1 { font-family: var(--font-display); font-weight: 400; font-size: 38px; line-height: 1.08; margin: 0; }
     h1 em { color: var(--amber); font-style: italic; }
-    .sub { color: var(--dim); font-size: 14px; max-width: 48ch; margin: 12px auto 22px; line-height: 1.6; }
-    video { width: 100%; max-height: 410px; border-radius: 10px; background: #000; }
-    .player-meta { margin-top: 10px; font-family: var(--font-mono); font-size: 12px; color: var(--dim); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .tools-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    @media (max-width: 640px) { .tools-grid { grid-template-columns: 1fr; } }
-    h2 { font-family: var(--font-display); font-weight: 400; font-size: 22px; margin: 0 0 6px; }
-    .hint { color: var(--dim); font-size: 12.5px; margin: 0 0 10px; line-height: 1.5; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
-    label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); }
+    .sub { color: var(--dim); font-size: 14px; max-width: 46ch; margin: 12px auto 20px; line-height: 1.55; }
+    video { width: 100%; max-height: 390px; border-radius: 10px; background: #000; }
+    .player-meta {
+      margin-top: 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--dim);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 10px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    label.inline-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11.5px;
+      color: var(--dim);
+    }
     input[type="number"] {
+      width: 88px;
       background: var(--bg);
       border: 1px solid var(--border-strong);
       border-radius: 8px;
-      padding: 7px 10px;
+      padding: 7px 9px;
       color: var(--text);
       font-family: var(--font-mono);
       font-size: 13px;
@@ -128,7 +149,7 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      padding: 9px 16px;
+      padding: 9px 15px;
       border-radius: 999px;
       border: 1px solid var(--border-strong);
       background: transparent;
@@ -143,135 +164,108 @@
     .btn--primary:hover:not(:disabled) { background: #fff; }
     .btn--amber { background: var(--amber); color: #0a0d0b; border-color: transparent; font-weight: 600; }
     .btn--amber:hover:not(:disabled) { filter: brightness(1.08); }
-    .transcript-box {
-      margin-top: 10px;
-      max-height: 110px;
-      overflow-y: auto;
-      padding: 8px 10px;
+    .log-box {
+      margin: 0;
+      padding: 9px 11px;
       border-radius: 8px;
       background: var(--bg);
       border: 1px solid var(--border);
-      font-size: 12.5px;
-      color: var(--dim);
-      white-space: pre-wrap;
-      line-height: 1.45;
-    }
-    .log-box {
-      margin: 0;
-      padding: 10px 12px;
-      border-radius: 10px;
-      background: var(--bg);
-      border: 1px solid var(--border);
       font-family: var(--font-mono);
-      font-size: 11.5px;
+      font-size: 11px;
       color: var(--mint);
       max-height: 92px;
       overflow-y: auto;
     }
-
-    /* Copilot Chat Panel */
-    .chat-panel {
-      display: flex;
-      flex-direction: column;
-      height: calc(100vh - 104px);
-      min-height: 540px;
-      position: sticky;
-      top: 18px;
-    }
-    @media (max-width: 960px) { .chat-panel { position: static; height: 560px; } }
+    /* Chat Panel */
+    .chat-panel { height: calc(100vh - 104px); min-height: 520px; }
     .chat-head {
       display: flex;
-      align-items: center;
       justify-content: space-between;
-      padding-bottom: 12px;
+      align-items: center;
       border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
     }
-    .chat-badge {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--amber);
-      background: var(--amber-dim);
-      padding: 3px 9px;
-      border-radius: 999px;
-    }
+    .chat-head h2 { font-family: var(--font-display); font-weight: 400; font-size: 24px; margin: 0; }
+    .chat-head span { font-family: var(--font-mono); font-size: 11px; color: var(--amber); }
     .chat-messages {
       flex: 1;
       overflow-y: auto;
-      padding: 14px 4px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
+      padding-right: 4px;
     }
     .msg {
-      max-width: 90%;
-      padding: 11px 14px;
+      padding: 10px 13px;
       border-radius: 12px;
       font-size: 13.5px;
       line-height: 1.55;
+      max-width: 92%;
       white-space: pre-wrap;
+    }
+    .msg--user {
+      align-self: flex-end;
+      background: rgba(224, 163, 74, 0.14);
+      border: 1px solid rgba(224, 163, 74, 0.3);
+      color: var(--text);
     }
     .msg--ai {
       align-self: flex-start;
       background: var(--surface-2);
-      border: 1px solid var(--border-strong);
+      border: 1px solid var(--border);
       color: var(--text);
     }
-    .msg--user {
-      align-self: flex-end;
-      background: var(--text);
-      color: #0a0d0b;
-      font-weight: 500;
-    }
-    .msg-action {
+    .action-card {
       margin-top: 10px;
-      padding-top: 10px;
+      padding-top: 8px;
       border-top: 1px solid var(--border);
       display: flex;
-      flex-direction: column;
-      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
     }
-    .msg-cmd {
+    .action-card code {
       font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--dim);
-      background: var(--bg);
-      padding: 6px 8px;
-      border-radius: 6px;
-      overflow-x: auto;
+      font-size: 11.5px;
+      color: var(--mint);
     }
     .chips {
       display: flex;
-      gap: 6px;
       flex-wrap: wrap;
-      padding: 8px 0 10px;
-      border-top: 1px solid var(--border);
+      gap: 6px;
     }
     .chip {
       font-size: 11.5px;
       color: var(--dim);
       background: var(--bg);
-      border: 1px solid var(--border-strong);
+      border: 1px solid var(--border);
       border-radius: 999px;
       padding: 5px 10px;
       cursor: pointer;
     }
-    .chip:hover { color: var(--text); border-color: var(--amber); }
+    .chip:hover { color: var(--text); border-color: var(--border-strong); }
     .chat-form {
       display: flex;
       gap: 8px;
+      align-items: flex-end;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
     }
     .chat-input {
       flex: 1;
       background: var(--bg);
       border: 1px solid var(--border-strong);
-      border-radius: 999px;
-      padding: 10px 16px;
+      border-radius: 12px;
+      padding: 10px 12px;
       color: var(--text);
       font-family: var(--font-body);
       font-size: 13.5px;
-      outline: none;
+      resize: none;
+      min-height: 42px;
+      max-height: 110px;
     }
-    .chat-input:focus { border-color: var(--amber); }
+    .chat-input:focus { outline: none; border-color: var(--amber); }
   </style>
 </head>
 <body>
@@ -286,72 +280,57 @@
   </header>
 
   <main class="workspace">
-    <div class="left-col">
-      <section class="panel">
-        <div class="dropzone" id="dropzone">
-          <input type="file" id="fileInput" accept="video/*" hidden />
-          <p class="eyebrow">ZERO UPLOAD · LOCAL FFMPEG.WASM + GROQ AI</p>
-          <h1>Drop a video to cut <em>in your browser.</em></h1>
-          <p class="sub">Video processing runs locally in WebAssembly. Discuss edits in the AI copilot on the right and apply them with one click.</p>
-          <button class="btn btn--primary" id="pickBtn" type="button">Choose video file</button>
-        </div>
-        <div class="player-wrap" id="playerWrap" hidden>
-          <video id="videoPlayer" controls playsinline></video>
-          <div class="player-meta">
-            <span id="videoMeta"></span>
-            <button class="btn" id="changeBtn" type="button" style="padding:5px 11px;font-size:12px">Change file</button>
-          </div>
-        </div>
-      </section>
-
-      <div class="tools-grid">
-        <section class="panel">
-          <h2>1. Transcript Context</h2>
-          <p class="hint">Extract mono 16kHz MP3 locally so the AI copilot knows every spoken word &amp; timestamp.</p>
-          <button class="btn" id="transcribeBtn" type="button" disabled>Extract Audio &amp; Transcribe</button>
-          <div class="transcript-box" id="transcriptBox">No transcript yet.</div>
-        </section>
-
-        <section class="panel">
-          <h2>2. Trim &amp; Export</h2>
-          <div class="grid-2">
-            <label>Start (sec)
-              <input type="number" id="startSec" value="0" min="0" step="0.1" />
-            </label>
-            <label>End (sec)
-              <input type="number" id="endSec" value="10" min="0.1" step="0.1" />
-            </label>
-          </div>
-          <button class="btn btn--primary" id="trimBtn" type="button" disabled>Cut &amp; Download MP4</button>
-        </section>
+    <section class="panel">
+      <div class="dropzone" id="dropzone">
+        <input type="file" id="fileInput" accept="video/*" hidden />
+        <p class="eyebrow">ZERO UPLOAD · LOCAL FFMPEG.WASM + GROQ AI</p>
+        <h1>Drop a video &amp; discuss edits <em>in chat.</em></h1>
+        <p class="sub">Cutting, speed changes, and audio extraction run locally in your browser. Transcribe once, then brainstorm hooks, pacing, or exact cuts in the AI Director chat.</p>
+        <button class="btn btn--primary" id="pickBtn" type="button">Choose video file</button>
       </div>
 
-      <pre class="log-box" id="logBox">Ready.</pre>
-    </div>
+      <div id="playerWrap" hidden>
+        <video id="videoPlayer" controls playsinline></video>
+        <div class="player-meta">
+          <span id="videoMeta"></span>
+          <button class="btn" id="changeBtn" type="button" style="padding:5px 12px;font-size:12px">Change file</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <button class="btn" id="transcribeBtn" type="button" disabled>Transcribe Audio (AI)</button>
+        <label class="inline-field">Start (s)
+          <input type="number" id="startSec" value="0" min="0" step="0.1" />
+        </label>
+        <label class="inline-field">End (s)
+          <input type="number" id="endSec" value="10" min="0.1" step="0.1" />
+        </label>
+        <button class="btn btn--primary" id="trimBtn" type="button" disabled>Cut &amp; Download MP4</button>
+      </div>
+
+      <pre class="log-box" id="logBox">Ready. Drop a video or start chatting on the right.</pre>
+    </section>
 
     <aside class="panel chat-panel">
       <div class="chat-head">
-        <div>
-          <h2 style="margin:0">AI Edit Copilot</h2>
-          <span style="font-size:12px;color:var(--dim)">Discuss edits &amp; apply in-browser</span>
-        </div>
-        <span class="chat-badge">Llama 3.3 70B</span>
+        <h2>AI Director Chat</h2>
+        <span id="chatContextBadge">No video loaded</span>
       </div>
 
       <div class="chat-messages" id="chatMessages">
-        <div class="msg msg--ai">Drop a video on the left, then tell me what you want to do—e.g. "Find the best 15-second hook from the transcript", "Cut the first 4 seconds", "Speed up 1.25x", or "Make a vertical 9:16 crop".</div>
+        <div class="msg msg--ai">Hey! Drop a video on the left (or tell me what you're editing). We can discuss pacing, hooks, cuts, or speed tweaks — and whenever we agree on an edit, I'll give you a 1-click button to run it locally in your browser.</div>
       </div>
 
-      <div class="chips" id="promptChips">
-        <button class="chip" type="button" data-prompt="Suggest the best 15-second viral hook from the transcript and prepare the cut.">Suggest 15s hook</button>
-        <button class="chip" type="button" data-prompt="Trim the first 3 seconds of silence and export.">Cut first 3s</button>
-        <button class="chip" type="button" data-prompt="Speed up the video to 1.25x and export.">Speed 1.25x</button>
-        <button class="chip" type="button" data-prompt="Remove the audio track and export a muted MP4.">Mute audio</button>
+      <div class="chips" id="chips">
+        <button class="chip" type="button" data-prompt="Find the best 15-second hook from the transcript and suggest a trim.">Best 15s hook</button>
+        <button class="chip" type="button" data-prompt="How should I tighten the intro pacing?">Tighten intro</button>
+        <button class="chip" type="button" data-prompt="Speed up the video to 1.25x so it feels snappier.">Speed up 1.25x</button>
+        <button class="chip" type="button" data-prompt="Mute the audio track so I can add background music.">Mute audio</button>
       </div>
 
       <form class="chat-form" id="chatForm">
-        <input class="chat-input" id="chatInput" type="text" placeholder="Discuss an edit or ask for suggestions..." autocomplete="off" />
-        <button class="btn btn--amber" id="sendChatBtn" type="submit">Send</button>
+        <textarea class="chat-input" id="chatInput" rows="1" placeholder="Discuss edits, ask for cuts, e.g. 'cut from 4s to 18s'..."></textarea>
+        <button class="btn btn--amber" id="sendBtn" type="submit">Send</button>
       </form>
     </aside>
   </main>
@@ -363,7 +342,8 @@
     const ffmpeg = new FFmpeg();
     let loaded = false;
     let currentFile = null;
-    let transcriptData = null;
+    let videoDuration = 0;
+    let transcriptText = '';
     const chatHistory = [];
 
     const $ = (id) => document.getElementById(id);
@@ -374,13 +354,19 @@
     const videoPlayer = $('videoPlayer');
     const transcribeBtn = $('transcribeBtn');
     const trimBtn = $('trimBtn');
-    const transcriptBox = $('transcriptBox');
     const chatMessages = $('chatMessages');
     const chatInput = $('chatInput');
-    const sendChatBtn = $('sendChatBtn');
+    const sendBtn = $('sendBtn');
+    const badge = $('chatContextBadge');
 
     function log(msg) {
       logBox.textContent = (msg + '\n' + (logBox.textContent || '')).slice(0, 1400);
+    }
+
+    function updateBadge() {
+      if (!currentFile) { badge.textContent = 'No video loaded'; return; }
+      const dur = videoDuration ? `${videoDuration.toFixed(1)}s` : 'loading';
+      badge.textContent = transcriptText ? `${dur} · Transcript ready` : `${dur} · No transcript`;
     }
 
     async function ensureFFmpeg() {
@@ -398,7 +384,7 @@
       statusEl.textContent = 'ffmpeg.wasm ready · Local execution';
     }
 
-    function downloadBlob(data, filename, mime = 'video/mp4') {
+    function downloadBlob(data, mime, filename) {
       const url = URL.createObjectURL(new Blob([data], { type: mime }));
       const a = document.createElement('a');
       a.href = url;
@@ -406,132 +392,135 @@
       a.click();
     }
 
-    async function executeEditAction(action, btnEl) {
+    async function executeAction(action) {
       if (!currentFile) {
-        log('Please choose a video file first.');
+        appendMessage('ai', 'Load a video file on the left first so I can run that edit locally.');
         return;
       }
-      if (btnEl) btnEl.disabled = true;
-      try {
-        await ensureFFmpeg();
-        await ffmpeg.writeFile('input.mp4', await fetchFile(currentFile));
+      await ensureFFmpeg();
+      await ffmpeg.writeFile('input.mp4', await fetchFile(currentFile));
 
-        if (action.type === 'trim' && typeof action.start === 'number' && typeof action.end === 'number') {
-          $('startSec').value = String(action.start);
-          $('endSec').value = String(action.end);
-          videoPlayer.currentTime = action.start;
-          log(`Applying AI cut ${action.start}s -> ${action.end}s...`);
-          await ffmpeg.exec(['-ss', String(action.start), '-to', String(action.end), '-i', 'input.mp4', '-c', 'copy', 'output.mp4']);
-          const outData = await ffmpeg.readFile('output.mp4');
-          downloadBlob(outData, action.outputName || `vidhak-cut-${action.start}-${action.end}.mp4`);
-          log('Cut exported and downloaded.');
-        } else if (Array.isArray(action.ffmpegArgs) && action.ffmpegArgs.length > 0) {
-          const outFile = action.ffmpegArgs[action.ffmpegArgs.length - 1] || 'output.mp4';
-          log(`Running ffmpeg ${action.ffmpegArgs.join(' ')}`);
-          await ffmpeg.exec(action.ffmpegArgs);
-          const outData = await ffmpeg.readFile(outFile);
-          const mime = outFile.endsWith('.mp3') ? 'audio/mpeg' : 'video/mp4';
-          downloadBlob(outData, action.outputName || outFile, mime);
-          log(`Exported ${action.outputName || outFile}.`);
-        }
-      } catch (err) {
-        log(`Edit error: ${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        if (btnEl) btnEl.disabled = false;
+      if (action.type === 'trim') {
+        const start = String(action.start ?? 0);
+        const end = String(action.end ?? Math.min(15, videoDuration || 15));
+        $('startSec').value = start;
+        $('endSec').value = end;
+        log(`Applying trim ${start}s -> ${end}s...`);
+        await ffmpeg.exec(['-ss', start, '-to', end, '-i', 'input.mp4', '-c', 'copy', 'out.mp4']);
+        const out = await ffmpeg.readFile('out.mp4');
+        downloadBlob(out, 'video/mp4', `vidhak-trim-${start}-${end}.mp4`);
+        log('Trim complete — download started.');
+      } else if (action.type === 'speed') {
+        const f = Math.min(4, Math.max(0.25, Number(action.factor) || 1.25));
+        const pts = (1 / f).toFixed(4);
+        log(`Applying speed ${f}x (re-encoding locally)...`);
+        await ffmpeg.exec(['-i', 'input.mp4', '-filter:v', `setpts=${pts}*PTS`, '-filter:a', `atempo=${Math.min(2, Math.max(0.5, f))}`, 'out.mp4']);
+        const out = await ffmpeg.readFile('out.mp4');
+        downloadBlob(out, 'video/mp4', `vidhak-${f}x.mp4`);
+        log(`Speed ${f}x export complete.`);
+      } else if (action.type === 'mute') {
+        log('Removing audio track locally...');
+        await ffmpeg.exec(['-i', 'input.mp4', '-c', 'copy', '-an', 'out.mp4']);
+        const out = await ffmpeg.readFile('out.mp4');
+        downloadBlob(out, 'video/mp4', 'vidhak-muted.mp4');
+        log('Muted MP4 download started.');
+      } else if (action.type === 'extract_audio') {
+        log('Extracting MP3 locally...');
+        await ffmpeg.exec(['-i', 'input.mp4', '-vn', '-ac', '1', '-ar', '16000', '-b:a', '96k', 'out.mp3']);
+        const out = await ffmpeg.readFile('out.mp3');
+        downloadBlob(out, 'audio/mpeg', 'vidhak-audio.mp3');
+        log('MP3 download started.');
       }
     }
 
     function appendMessage(role, text, action = null) {
-      const div = document.createElement('div');
-      div.className = `msg msg--${role}`;
-      div.textContent = text;
+      const el = document.createElement('div');
+      el.className = `msg msg--${role === 'user' ? 'user' : 'ai'}`;
+      el.textContent = text;
 
-      if (action && role === 'ai') {
-        const wrap = document.createElement('div');
-        wrap.className = 'msg-action';
-
-        const cmd = document.createElement('div');
-        cmd.className = 'msg-cmd';
-        cmd.textContent = action.type === 'trim'
-          ? `Cut: ${action.start}s → ${action.end}s`
-          : `ffmpeg ${Array.isArray(action.ffmpegArgs) ? action.ffmpegArgs.join(' ') : ''}`;
-        wrap.appendChild(cmd);
-
-        const applyBtn = document.createElement('button');
-        applyBtn.type = 'button';
-        applyBtn.className = 'btn btn--amber';
-        applyBtn.textContent = `Apply: ${action.label || 'Run Edit'}`;
-        applyBtn.addEventListener('click', () => executeEditAction(action, applyBtn));
-        wrap.appendChild(applyBtn);
-
-        div.appendChild(wrap);
+      if (action && action.type && action.type !== 'none') {
+        const card = document.createElement('div');
+        card.className = 'action-card';
+        const meta = document.createElement('code');
+        meta.textContent = action.label || action.type;
+        const btn = document.createElement('button');
+        btn.className = 'btn btn--amber';
+        btn.type = 'button';
+        btn.style.padding = '6px 12px';
+        btn.style.fontSize = '12px';
+        btn.textContent = '▶ Apply Edit';
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.textContent = 'Running...';
+          try {
+            await executeAction(action);
+            btn.textContent = '✓ Applied';
+          } catch (err) {
+            log(`Edit error: ${err instanceof Error ? err.message : String(err)}`);
+            btn.textContent = 'Retry';
+            btn.disabled = false;
+          }
+        });
+        card.append(meta, btn);
+        el.appendChild(card);
       }
 
-      chatMessages.appendChild(div);
+      chatMessages.appendChild(el);
       chatMessages.scrollTop = chatMessages.scrollHeight;
-      return div;
+      return el;
     }
 
-    async function sendChat(promptText) {
-      const text = promptText.trim();
-      if (!text) return;
-      appendMessage('user', text);
-      chatHistory.push({ role: 'user', content: text });
+    async function sendChat(text) {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      appendMessage('user', trimmed);
+      chatHistory.push({ role: 'user', content: trimmed });
       chatInput.value = '';
-      sendChatBtn.disabled = true;
-
+      sendBtn.disabled = true;
       const thinkingEl = appendMessage('ai', 'Thinking...');
-      try {
-        const videoContext = currentFile ? {
-          fileName: currentFile.name,
-          sizeMB: Number((currentFile.size / 1048576).toFixed(2)),
-          durationSec: Number((videoPlayer.duration || 0).toFixed(2)),
-          resolution: videoPlayer.videoWidth ? `${videoPlayer.videoWidth}x${videoPlayer.videoHeight}` : 'unknown',
-          currentStartSec: Number($('startSec').value),
-          currentEndSec: Number($('endSec').value),
-          transcript: transcriptData ? {
-            text: transcriptData.text,
-            segments: Array.isArray(transcriptData.segments)
-              ? transcriptData.segments.map((s) => ({ start: s.start, end: s.end, text: s.text }))
-              : [],
-          } : null,
-        } : { videoLoaded: false };
 
+      try {
         const res = await fetch('/ai-video-editor/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: chatHistory, videoContext }),
+          body: JSON.stringify({
+            messages: chatHistory,
+            video: currentFile ? {
+              name: currentFile.name,
+              duration: Number(videoDuration.toFixed(1)),
+              sizeMB: Number((currentFile.size / 1048576).toFixed(2)),
+            } : null,
+            transcript: transcriptText || null,
+          }),
         });
         const data = await res.json();
-        thinkingEl.remove();
         if (!res.ok) throw new Error(data.error || 'Chat request failed');
-
-        const reply = data.reply || 'Here is my suggestion.';
-        chatHistory.push({ role: 'assistant', content: reply });
-        appendMessage('ai', reply, data.action || null);
+        thinkingEl.remove();
+        appendMessage('ai', data.reply, data.action);
+        chatHistory.push({ role: 'assistant', content: data.reply });
       } catch (err) {
         thinkingEl.textContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
       } finally {
-        sendChatBtn.disabled = false;
+        sendBtn.disabled = false;
       }
     }
 
     function loadFile(file) {
       if (!file) return;
       currentFile = file;
-      transcriptData = null;
-      transcriptBox.textContent = 'No transcript yet.';
+      transcriptText = '';
       videoPlayer.src = URL.createObjectURL(file);
       dropzone.hidden = true;
       $('playerWrap').hidden = false;
+      $('videoMeta').textContent = `${file.name} · ${(file.size / 1048576).toFixed(2)} MB`;
       videoPlayer.onloadedmetadata = () => {
-        const dur = videoPlayer.duration.toFixed(1);
-        $('endSec').value = Math.min(15, videoPlayer.duration).toFixed(1);
-        $('videoMeta').textContent = `${file.name} · ${dur}s · ${videoPlayer.videoWidth}x${videoPlayer.videoHeight}`;
-        appendMessage('ai', `Loaded "${file.name}" (${dur}s, ${videoPlayer.videoWidth}x${videoPlayer.videoHeight}). Extract the transcript if you want timestamp-based cuts, or tell me how you want to edit it!`);
+        videoDuration = videoPlayer.duration || 0;
+        $('endSec').value = Math.min(15, videoDuration).toFixed(1);
+        updateBadge();
       };
       transcribeBtn.disabled = false;
       trimBtn.disabled = false;
+      updateBadge();
       log(`Loaded ${file.name}`);
     }
 
@@ -547,15 +536,6 @@
       loadFile(e.dataTransfer?.files?.[0]);
     });
 
-    $('chatForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      sendChat(chatInput.value);
-    });
-
-    $('promptChips').querySelectorAll('.chip').forEach((chip) => {
-      chip.addEventListener('click', () => sendChat(chip.getAttribute('data-prompt') || ''));
-    });
-
     transcribeBtn.addEventListener('click', async () => {
       if (!currentFile) return;
       transcribeBtn.disabled = true;
@@ -569,15 +549,20 @@
 
         const form = new FormData();
         form.append('file', audioBlob, 'audio.mp3');
-        log(`Uploading ${(audioBlob.size / 1024).toFixed(0)} KB audio to /ai-video-editor/api/transcribe...`);
+        log(`Sending ${(audioBlob.size / 1024).toFixed(0)} KB audio to Groq Whisper...`);
 
         const res = await fetch('/ai-video-editor/api/transcribe', { method: 'POST', body: form });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error?.message || data.error || 'Transcription failed');
-        transcriptData = data;
-        transcriptBox.textContent = data.text || JSON.stringify(data, null, 2);
-        log('Transcription complete — copilot now has full timestamp context.');
-        appendMessage('ai', 'Transcript ready! I now have all spoken timestamps—ask me to find highlights, remove filler sections, or create short clips.');
+
+        if (Array.isArray(data.segments) && data.segments.length) {
+          transcriptText = data.segments.map((s) => `[${s.start.toFixed(1)}s-${s.end.toFixed(1)}s] ${s.text.trim()}`).join('\n');
+        } else {
+          transcriptText = data.text || '';
+        }
+        updateBadge();
+        log('Transcript ready and attached to AI Director Chat.');
+        appendMessage('ai', `Transcript loaded (${data.segments?.length || 1} segments). Ask me to find highlights, tighten pacing, or cut specific lines!`);
       } catch (err) {
         log(`Error: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
@@ -585,10 +570,34 @@
       }
     });
 
-    trimBtn.addEventListener('click', () => {
-      const start = Number($('startSec').value);
-      const end = Number($('endSec').value);
-      executeEditAction({ type: 'trim', start, end, outputName: `vidhak-cut-${start}-${end}.mp4` }, trimBtn);
+    trimBtn.addEventListener('click', async () => {
+      trimBtn.disabled = true;
+      try {
+        await executeAction({
+          type: 'trim',
+          start: Number($('startSec').value),
+          end: Number($('endSec').value),
+        });
+      } finally {
+        trimBtn.disabled = false;
+      }
+    });
+
+    $('chatForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      sendChat(chatInput.value);
+    });
+
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendChat(chatInput.value);
+      }
+    });
+
+    $('chips').addEventListener('click', (e) => {
+      const btn = e.target.closest('.chip');
+      if (btn) sendChat(btn.dataset.prompt || '');
     });
   </script>
 </body>
