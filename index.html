@@ -9,15 +9,15 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #080b09;
+      --bg: #090c0a;
       --surface: #111614;
       --surface-2: #171d1a;
       --border: rgba(244, 241, 234, 0.09);
-      --border-strong: rgba(244, 241, 234, 0.18);
+      --border-strong: rgba(244, 241, 234, 0.17);
       --text: #f4f1ea;
-      --dim: #a0a9a2;
+      --dim: #9fa8a1;
       --amber: #e0a34a;
-      --amber-soft: rgba(224, 163, 74, 0.15);
+      --amber-soft: rgba(224, 163, 74, 0.14);
       --mint: #7fbfa1;
       --font-display: "Instrument Serif", Georgia, serif;
       --font-body: "IBM Plex Sans", -apple-system, sans-serif;
@@ -62,6 +62,24 @@
     }
     .brand__mark svg { width: 13px; height: 13px; }
     .top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .status-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--dim);
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+    .status-dot::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--mint);
+    }
 
     .studio {
       flex: 1;
@@ -106,15 +124,11 @@
       font-family: var(--font-body);
       font-size: 12.5px;
       font-weight: 500;
-      padding: 5px 14px;
+      padding: 5px 13px;
       border-radius: 999px;
       cursor: pointer;
     }
-    .seg-btn.active {
-      background: var(--text);
-      color: #080b09;
-      font-weight: 600;
-    }
+    .seg-btn.active { background: var(--text); color: #090c0a; }
     .seg-btn:disabled { opacity: 0.35; cursor: not-allowed; }
     .stage-meta {
       font-family: var(--font-mono);
@@ -128,20 +142,20 @@
 
     .stage-body {
       position: relative;
-      background: #040605;
+      background: #050706;
       min-height: 360px;
       display: flex;
       align-items: center;
       justify-content: center;
     }
     .dropzone {
-      padding: 52px 28px;
+      padding: 48px 28px;
       text-align: center;
       width: 100%;
       cursor: pointer;
       transition: background 0.2s;
     }
-    .dropzone.drag { background: rgba(224, 163, 74, 0.08); }
+    .dropzone.drag { background: rgba(224, 163, 74, 0.07); }
     .eyebrow {
       font-family: var(--font-mono);
       font-size: 11px;
@@ -163,7 +177,7 @@
     .overlay {
       position: absolute;
       inset: 0;
-      background: rgba(8, 11, 9, 0.86);
+      background: rgba(9, 12, 10, 0.84);
       backdrop-filter: blur(6px);
       display: flex;
       flex-direction: column;
@@ -171,7 +185,7 @@
       justify-content: center;
       gap: 12px;
       padding: 24px;
-      z-index: 6;
+      z-index: 5;
       text-align: center;
     }
     .overlay[hidden] { display: none; }
@@ -194,7 +208,7 @@
     .codec-banner {
       position: absolute;
       inset: 0;
-      background: rgba(8, 11, 9, 0.94);
+      background: rgba(9, 12, 10, 0.92);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -202,18 +216,23 @@
       gap: 12px;
       padding: 24px;
       text-align: center;
-      z-index: 5;
+      z-index: 4;
     }
     .codec-banner[hidden] { display: none; }
 
     .dock {
       padding: 14px 16px;
       display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: var(--surface);
+    }
+    .dock-row {
+      display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      background: var(--surface);
+      gap: 10px;
     }
     .trim-group {
       display: flex;
@@ -228,18 +247,27 @@
       background: var(--bg);
       border: 1px solid var(--border-strong);
       border-radius: 10px;
-      padding: 4px 8px;
+      padding: 5px 9px;
       font-size: 12px;
       color: var(--dim);
     }
     .time-pill input {
-      width: 60px;
+      width: 58px;
       background: transparent;
       border: 0;
       color: var(--text);
       font-family: var(--font-mono);
       font-size: 12.5px;
       outline: none;
+    }
+    .time-pill select {
+      background: var(--bg);
+      border: 0;
+      color: var(--text);
+      font-family: var(--font-body);
+      font-size: 12.5px;
+      outline: none;
+      cursor: pointer;
     }
     .mini-link {
       background: transparent;
@@ -270,9 +298,9 @@
     }
     .btn:hover:not(:disabled) { background: rgba(244, 241, 234, 0.06); }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn--primary { background: var(--text); color: #080b09; border-color: transparent; }
+    .btn--primary { background: var(--text); color: #090c0a; border-color: transparent; }
     .btn--primary:hover:not(:disabled) { background: #fff; }
-    .btn--amber { background: var(--amber); color: #080b09; border-color: transparent; font-weight: 600; }
+    .btn--amber { background: var(--amber); color: #090c0a; border-color: transparent; font-weight: 600; }
     .btn--amber:hover:not(:disabled) { filter: brightness(1.07); }
     .btn--mint { background: rgba(127, 191, 161, 0.16); color: var(--mint); border-color: rgba(127, 191, 161, 0.35); }
 
@@ -356,7 +384,7 @@
     .msg--user {
       align-self: flex-end;
       background: var(--text);
-      color: #080b09;
+      color: #090c0a;
       font-weight: 500;
     }
     .msg-action {
@@ -405,12 +433,13 @@
   <header class="topbar">
     <a class="brand" href="/">
       <span class="brand__mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#080b09" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M12 7v11"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="#090c0a" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M12 7v11"/></svg>
       </span>
       vidhak <em>video</em>
     </a>
     <div class="top-actions">
-      <button class="btn" id="replaceBtn" type="button" hidden>Change Video</button>
+      <span class="status-dot" id="engineStatus">Local WebAssembly Ready</span>
+      <button class="btn" id="replaceBtn" type="button" hidden>Replace Video</button>
       <button class="btn btn--mint" id="downloadBtn" type="button" hidden>Download Edited MP4</button>
     </div>
   </header>
@@ -421,7 +450,7 @@
         <div class="stage-bar" id="stageBar" hidden>
           <div class="segmented" role="tablist" aria-label="Preview mode">
             <button class="seg-btn active" id="tabOriginal" type="button">Original</button>
-            <button class="seg-btn" id="tabEdited" type="button" disabled>Edited Video</button>
+            <button class="seg-btn" id="tabEdited" type="button" disabled>Edited Preview</button>
           </div>
           <span class="stage-meta" id="videoMeta">No file</span>
         </div>
@@ -429,45 +458,67 @@
         <div class="stage-body">
           <div class="dropzone" id="dropzone">
             <input type="file" id="fileInput" accept="video/*" hidden />
-            <p class="eyebrow">100% BROWSER RENDERING · NO RE-UPLOADING</p>
-            <h1>Drop a video to edit <em>right here.</em></h1>
-            <p class="sub">Your video stays cached in memory. Every cut or AI edit plays immediately in the Edited Video tab before you download.</p>
+            <p class="eyebrow">100% LOCAL RENDERING · AI EDIT COPILOT</p>
+            <h1>Drop a video to edit <em>in your browser.</em></h1>
+            <p class="sub">Export in 9:16, 16:9, 1:1, 4:5, or ask the AI Copilot for any custom ratio. Preview edits instantly before downloading.</p>
             <button class="btn btn--primary" id="pickBtn" type="button">Choose Video File</button>
           </div>
 
-          <video id="videoPlayer" controls playsinline preload="auto" hidden></video>
+          <video id="videoPlayer" controls playsinline hidden></video>
 
           <div class="codec-banner" id="codecBanner" hidden>
-            <div class="overlay-title">Your browser cannot play this video codec directly</div>
-            <div class="overlay-sub">Click below to convert your cached video locally into a playable H.264 MP4 (no re-upload needed).</div>
-            <button class="btn btn--amber" id="fixCodecBtn" type="button">Convert &amp; Play Locally</button>
+            <div class="overlay-title">This video codec isn't natively playable in your browser</div>
+            <div class="overlay-sub">Click below to convert it locally into a browser-playable H.264 MP4 (no upload needed).</div>
+            <button class="btn btn--amber" id="fixCodecBtn" type="button">Convert &amp; Preview Locally</button>
           </div>
 
           <div class="overlay" id="busyOverlay" hidden>
-            <div class="overlay-title" id="busyTitle">Rendering edited video...</div>
+            <div class="overlay-title" id="busyTitle">Processing video locally...</div>
             <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
-            <div class="overlay-sub" id="busySub">Preparing local engine...</div>
+            <div class="overlay-sub" id="busySub">Initializing ffmpeg.wasm</div>
           </div>
         </div>
 
         <div class="dock" id="controlDock" hidden>
-          <div class="trim-group">
-            <div class="time-pill">
-              <span>Start</span>
-              <input type="number" id="startSec" value="0" min="0" step="0.1" />
-              <button class="mini-link" id="setStartNow" type="button">Now</button>
+          <div class="dock-row">
+            <div class="trim-group">
+              <div class="time-pill">
+                <span>Start</span>
+                <input type="number" id="startSec" value="0" min="0" step="0.1" />
+                <button class="mini-link" id="setStartNow" type="button" title="Use current playhead">Now</button>
+              </div>
+              <div class="time-pill">
+                <span>End</span>
+                <input type="number" id="endSec" value="10" min="0.1" step="0.1" />
+                <button class="mini-link" id="setEndNow" type="button" title="Use current playhead">Now</button>
+              </div>
+              <div class="time-pill">
+                <span>Ratio</span>
+                <select id="ratioSelect" aria-label="Export aspect ratio">
+                  <option value="original">Original</option>
+                  <option value="9:16">9:16 (Reels/Shorts)</option>
+                  <option value="16:9">16:9 (YouTube)</option>
+                  <option value="1:1">1:1 (Square)</option>
+                  <option value="4:5">4:5 (Feed)</option>
+                </select>
+              </div>
+              <div class="time-pill" id="fitModeWrap" hidden>
+                <span>Fit</span>
+                <select id="fitModeSelect" aria-label="Aspect ratio fit mode">
+                  <option value="crop">Fill (Crop)</option>
+                  <option value="pad">Fit (Bars)</option>
+                </select>
+              </div>
             </div>
-            <div class="time-pill">
-              <span>End</span>
-              <input type="number" id="endSec" value="10" min="0.1" step="0.1" />
-              <button class="mini-link" id="setEndNow" type="button">Now</button>
-            </div>
-            <button class="btn btn--primary" id="trimBtn" type="button">Cut &amp; Watch</button>
+            <button class="btn btn--primary" id="renderBtn" type="button">Render Preview</button>
           </div>
 
-          <div class="trim-group">
-            <button class="btn" id="transcribeBtn" type="button">Transcribe for AI</button>
-            <button class="btn" id="useEditedAsBaseBtn" type="button" hidden>Apply More Edits to Result</button>
+          <div class="dock-row">
+            <div class="trim-group">
+              <button class="btn" id="transcribeBtn" type="button">Transcribe for AI</button>
+              <button class="btn" id="useEditedAsBaseBtn" type="button" hidden title="Chain another edit on top of the edited video">Keep Edited as Base</button>
+            </div>
+            <span style="font-size:12px;color:var(--dim)">Need 21:9, 4:3, or custom ratios? Ask the AI Copilot →</span>
           </div>
         </div>
       </div>
@@ -475,7 +526,7 @@
       <details class="drawer" id="transcriptDrawer" hidden>
         <summary>
           <span>Transcript (shared with AI Copilot)</span>
-          <span style="font-family:var(--font-mono);font-size:11px;color:var(--mint)">Ready</span>
+          <span id="transcriptBadge" style="font-family:var(--font-mono);font-size:11px;color:var(--mint)">Ready</span>
         </summary>
         <div class="drawer-body" id="transcriptBox"></div>
       </details>
@@ -493,24 +544,24 @@
       <div class="chat-head">
         <div>
           <h2>AI Edit Copilot</h2>
-          <span style="font-size:12px;color:var(--dim)">Discuss edits · watch result instantly</span>
+          <span style="font-size:12px;color:var(--dim)">Discuss edits · any ratio · preview instantly</span>
         </div>
         <span class="badge">Llama 3.3 70B</span>
       </div>
 
       <div class="chat-messages" id="chatMessages">
-        <div class="msg msg--ai">Upload a video once on the left, then tell me what to change. Every edit plays automatically in the Edited Video player so you can review it before downloading.</div>
+        <div class="msg msg--ai">Upload a video on the left, then pick 9:16 / 16:9 from the Ratio menu or tell me what you want—e.g. "Convert to 9:16 for Reels", "Export in 21:9 cinematic without cropping", or "Find the best 15s hook and cut it".</div>
       </div>
 
       <div class="chips" id="promptChips">
-        <button class="chip" type="button" data-prompt="Find the best 15-second hook from the transcript and cut it.">Best 15s hook</button>
-        <button class="chip" type="button" data-prompt="Cut the first 3 seconds of the video.">Cut first 3s</button>
-        <button class="chip" type="button" data-prompt="Speed up the video to 1.25x.">Speed 1.25x</button>
-        <button class="chip" type="button" data-prompt="Mute the audio track.">Mute audio</button>
+        <button class="chip" type="button" data-prompt="Convert this video to 9:16 vertical for Reels/Shorts.">9:16 Reels</button>
+        <button class="chip" type="button" data-prompt="Convert this video to 16:9 widescreen for YouTube.">16:9 YouTube</button>
+        <button class="chip" type="button" data-prompt="Find the best 15-second hook from the transcript and cut it in 9:16.">Best 15s hook</button>
+        <button class="chip" type="button" data-prompt="Convert to 21:9 cinematic ultrawide ratio.">21:9 Cinematic</button>
       </div>
 
       <form class="chat-form" id="chatForm">
-        <input class="chat-input" id="chatInput" type="text" placeholder="Tell me what to cut, speed up, or change..." autocomplete="off" />
+        <input class="chat-input" id="chatInput" type="text" placeholder="Ask for any ratio, cut, speed, or edit idea..." autocomplete="off" />
         <button class="btn btn--amber" id="sendChatBtn" type="submit">Send</button>
       </form>
     </aside>
@@ -518,24 +569,27 @@
 
   <script type="module">
     import { FFmpeg } from 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/dist/esm/index.js';
-    import { toBlobURL } from 'https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.2/dist/esm/index.js';
+    import { fetchFile, toBlobURL } from 'https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.2/dist/esm/index.js';
 
     const ffmpeg = new FFmpeg();
     let ffmpegReady = false;
     let isBusy = false;
 
-    // Cache the uploaded video bytes in RAM once — never rely on stale File handles
-    let baseName = 'video.mp4';
-    let baseBytes = null;
-    let baseMime = 'video/mp4';
+    let baseFile = null;
     let baseUrl = null;
-
     let editedBlob = null;
     let editedUrl = null;
     let editedFilename = 'vidhak-edited.mp4';
     let activeTab = 'original';
     let transcriptData = null;
     const chatHistory = [];
+
+    const RATIO_PRESETS = {
+      '9:16': [720, 1280],
+      '16:9': [1280, 720],
+      '1:1': [720, 720],
+      '4:5': [720, 900],
+    };
 
     const $ = (id) => document.getElementById(id);
     const videoPlayer = $('videoPlayer');
@@ -551,13 +605,26 @@
     const downloadBtn = $('downloadBtn');
     const replaceBtn = $('replaceBtn');
     const useEditedAsBaseBtn = $('useEditedAsBaseBtn');
+    const ratioSelect = $('ratioSelect');
+    const fitModeSelect = $('fitModeSelect');
+    const fitModeWrap = $('fitModeWrap');
     const chatMessages = $('chatMessages');
     const chatInput = $('chatInput');
     const sendChatBtn = $('sendChatBtn');
 
     function log(msg) {
       const box = $('logBox');
-      box.textContent = (msg + '\n' + (box.textContent || '')).slice(0, 2200);
+      box.textContent = (msg + '\n' + (box.textContent || '')).slice(0, 2000);
+    }
+
+    function buildRatioFilter(ratio, fitMode = 'crop') {
+      const dims = RATIO_PRESETS[ratio];
+      if (!dims) return null;
+      const [w, h] = dims;
+      if (fitMode === 'pad') {
+        return `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
+      }
+      return `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1`;
     }
 
     function setBusy(busy, title = '', sub = '', pct = 0) {
@@ -566,21 +633,22 @@
       if (busy) {
         busyTitle.textContent = title;
         busySub.textContent = sub;
-        progressFill.style.width = `${Math.max(6, Math.min(100, pct))}%`;
+        progressFill.style.width = `${Math.max(5, Math.min(100, pct))}%`;
       }
-      $('trimBtn').disabled = busy;
+      $('renderBtn').disabled = busy;
       $('transcribeBtn').disabled = busy;
       sendChatBtn.disabled = busy;
     }
 
     async function ensureFFmpeg() {
       if (ffmpegReady) return;
-      busySub.textContent = 'Loading WebAssembly engine (~31 MB, cached)...';
+      $('engineStatus').textContent = 'Loading WebAssembly engine...';
+      busySub.textContent = 'Downloading ffmpeg.wasm (~31 MB, cached by browser)...';
       ffmpeg.on('log', ({ message }) => log(message));
       ffmpeg.on('progress', ({ progress }) => {
         if (isBusy && typeof progress === 'number' && progress >= 0 && progress <= 1) {
           const pct = Math.round(progress * 100);
-          progressFill.style.width = `${Math.max(8, pct)}%`;
+          progressFill.style.width = `${Math.max(5, pct)}%`;
           busySub.textContent = `Rendering locally... ${pct}%`;
         }
       });
@@ -592,6 +660,7 @@
         classWorkerURL: await toBlobURL(`${ffmpegBase}/worker.js`, 'text/javascript'),
       });
       ffmpegReady = true;
+      $('engineStatus').textContent = 'ffmpeg.wasm Active · Local';
     }
 
     function getExt(name) {
@@ -610,22 +679,18 @@
       tabEdited.classList.toggle('active', tab === 'edited');
       const targetUrl = tab === 'edited' && editedUrl ? editedUrl : baseUrl;
       if (targetUrl) {
-        videoPlayer.pause();
-        videoPlayer.removeAttribute('src');
-        videoPlayer.load();
         videoPlayer.src = targetUrl;
         videoPlayer.load();
       }
     }
 
-    function applyCachedBase(name, bytes, mime, resetEdits = true) {
+    function setBaseFile(file, isFromEdit = false) {
+      if (!file) return;
       if (baseUrl) URL.revokeObjectURL(baseUrl);
-      baseName = name;
-      baseBytes = bytes;
-      baseMime = mime || 'video/mp4';
-      baseUrl = URL.createObjectURL(new Blob([bytes], { type: baseMime }));
+      baseFile = file;
+      baseUrl = URL.createObjectURL(file);
 
-      if (resetEdits) {
+      if (!isFromEdit) {
         if (editedUrl) URL.revokeObjectURL(editedUrl);
         editedBlob = null;
         editedUrl = null;
@@ -644,26 +709,13 @@
       codecBanner.hidden = true;
 
       showTab('original');
-      log(`Cached "${name}" in memory (${(bytes.byteLength / 1048576).toFixed(2)} MB) — no re-upload needed.`);
-    }
-
-    async function handleNewFile(file) {
-      if (!file) return;
-      setBusy(true, 'Caching video in memory...', file.name, 20);
-      try {
-        const buf = await file.arrayBuffer();
-        applyCachedBase(file.name, new Uint8Array(buf), file.type || 'video/mp4', true);
-      } catch (err) {
-        log(`Read error: ${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        setBusy(false);
-      }
+      log(`Loaded ${file.name} (${(file.size / 1048576).toFixed(2)} MB)`);
     }
 
     videoPlayer.addEventListener('loadedmetadata', () => {
       codecBanner.hidden = true;
       const dur = Number.isFinite(videoPlayer.duration) ? videoPlayer.duration : 0;
-      const label = activeTab === 'edited' ? 'Edited Video' : baseName;
+      const label = activeTab === 'edited' ? 'Edited' : baseFile?.name || 'Video';
       $('videoMeta').textContent = `${label} · ${dur.toFixed(1)}s · ${videoPlayer.videoWidth}×${videoPlayer.videoHeight}`;
       if (activeTab === 'original' && dur > 0) {
         $('startSec').value = '0';
@@ -672,37 +724,46 @@
     });
 
     videoPlayer.addEventListener('error', () => {
-      if (baseBytes && activeTab === 'original') {
+      if (baseFile && activeTab === 'original') {
         codecBanner.hidden = false;
-        log('Browser could not decode this video format natively — offered local H.264 conversion.');
-      } else if (activeTab === 'edited') {
-        log('Edited video playback error — click Original to view source.');
+        log('Browser could not decode original codec natively — offered local H.264 conversion.');
       }
     });
 
+    ratioSelect.addEventListener('change', () => {
+      fitModeWrap.hidden = ratioSelect.value === 'original';
+    });
+
     async function runVideoEdit(action, labelText) {
-      if (!baseBytes || isBusy) return;
-      const inName = `input.${getExt(baseName)}`;
+      if (!baseFile || isBusy) return;
+      const inName = `input.${getExt(baseFile.name)}`;
       const outName = (action.outputName && action.outputName.endsWith('.mp3')) ? 'output.mp3' : 'output.mp4';
 
-      setBusy(true, labelText || 'Rendering edited video...', 'Starting local engine...', 8);
+      setBusy(true, labelText || 'Rendering edited video...', 'Preparing local engine...', 8);
       try {
         await ensureFFmpeg();
         await safeDelete(inName);
         await safeDelete(outName);
-        // Copy bytes before passing to worker so baseBytes is never detached
-        await ffmpeg.writeFile(inName, new Uint8Array(baseBytes));
+        await ffmpeg.writeFile(inName, await fetchFile(baseFile));
 
         let args;
         if (action.type === 'trim') {
           const start = Math.max(0, Number(action.start) || 0);
           const end = Math.max(start + 0.1, Number(action.end) || 10);
+          const ratio = action.aspectRatio || 'original';
+          const fitMode = action.fitMode || fitModeSelect.value || 'crop';
+
           $('startSec').value = String(start);
           $('endSec').value = String(end);
-          args = [
-            '-ss', String(start),
-            '-to', String(end),
-            '-i', inName,
+          if (ratio && RATIO_PRESETS[ratio]) {
+            ratioSelect.value = ratio;
+            fitModeWrap.hidden = false;
+          }
+
+          args = ['-ss', String(start), '-to', String(end), '-i', inName];
+          const vf = buildRatioFilter(ratio, fitMode);
+          if (vf) args.push('-vf', vf);
+          args.push(
             '-c:v', 'libx264',
             '-preset', 'ultrafast',
             '-crf', '23',
@@ -710,7 +771,7 @@
             '-c:a', 'aac',
             '-movflags', '+faststart',
             outName
-          ];
+          );
         } else {
           args = (action.ffmpegArgs || []).map((a) => (a === 'INPUT_FILE' || a === 'input.mp4') ? inName : a);
           if (args.length === 0) throw new Error('No FFmpeg arguments provided.');
@@ -744,12 +805,12 @@
           useEditedAsBaseBtn.hidden = false;
           showTab('edited');
           videoPlayer.play().catch(() => {});
-          log(`Edited video ready (${(blob.size / 1048576).toFixed(2)} MB) — now playing in Edited Video tab.`);
+          log(`Edited video ready (${(blob.size / 1048576).toFixed(2)} MB) — showing in Edited Preview.`);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`Error: ${msg}`);
-        appendMessage('ai', `Edit failed: ${msg}. Your video is still cached—no need to re-upload.`);
+        appendMessage('ai', `Edit failed: ${msg}. Your original video is still loaded—no need to re-upload.`);
       } finally {
         await safeDelete(inName);
         await safeDelete(outName);
@@ -758,22 +819,20 @@
     }
 
     $('fixCodecBtn').addEventListener('click', async () => {
-      if (!baseBytes || isBusy) return;
-      const inName = `input.${getExt(baseName)}`;
-      setBusy(true, 'Converting video for browser playback...', 'Transcoding cached video to H.264 MP4...', 10);
+      if (!baseFile) return;
+      const inName = `input.${getExt(baseFile.name)}`;
+      setBusy(true, 'Converting video for browser playback...', 'Transcoding to H.264 MP4 locally...', 10);
       try {
         await ensureFFmpeg();
-        await safeDelete(inName);
-        await safeDelete('converted.mp4');
-        await ffmpeg.writeFile(inName, new Uint8Array(baseBytes));
+        await ffmpeg.writeFile(inName, await fetchFile(baseFile));
         const code = await ffmpeg.exec([
           '-i', inName, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
           '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', 'converted.mp4'
         ]);
         if (code !== 0) throw new Error('Conversion failed');
         const data = await ffmpeg.readFile('converted.mp4');
-        const newName = baseName.replace(/\.[^.]+$/, '') + '.mp4';
-        applyCachedBase(newName, new Uint8Array(data), 'video/mp4', false);
+        const convertedFile = new File([data], baseFile.name.replace(/\.[^.]+$/, '') + '.mp4', { type: 'video/mp4' });
+        setBaseFile(convertedFile, false);
       } catch (err) {
         log(`Conversion error: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
@@ -788,7 +847,7 @@
     replaceBtn.addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', () => {
       if (fileInput.files?.[0]) {
-        handleNewFile(fileInput.files[0]);
+        setBaseFile(fileInput.files[0], false);
         fileInput.value = '';
       }
     });
@@ -798,7 +857,7 @@
     dropzone.addEventListener('drop', (e) => {
       e.preventDefault();
       dropzone.classList.remove('drag');
-      if (e.dataTransfer?.files?.[0]) handleNewFile(e.dataTransfer.files[0]);
+      if (e.dataTransfer?.files?.[0]) setBaseFile(e.dataTransfer.files[0], false);
     });
 
     tabOriginal.addEventListener('click', () => showTab('original'));
@@ -807,10 +866,23 @@
     $('setStartNow').addEventListener('click', () => { $('startSec').value = videoPlayer.currentTime.toFixed(1); });
     $('setEndNow').addEventListener('click', () => { $('endSec').value = videoPlayer.currentTime.toFixed(1); });
 
-    $('trimBtn').addEventListener('click', () => {
+    $('renderBtn').addEventListener('click', () => {
       const start = Number($('startSec').value);
       const end = Number($('endSec').value);
-      runVideoEdit({ type: 'trim', start, end, outputName: `vidhak-cut-${start}-${end}.mp4` }, `Cutting ${start}s → ${end}s...`);
+      const ratio = ratioSelect.value;
+      const fitMode = fitModeSelect.value;
+      const ratioTag = ratio === 'original' ? '' : `-${ratio.replace(':', 'x')}`;
+      const title = ratio === 'original'
+        ? `Trimming ${start}s → ${end}s...`
+        : `Rendering ${ratio} (${start}s → ${end}s)...`;
+      runVideoEdit({
+        type: 'trim',
+        start,
+        end,
+        aspectRatio: ratio,
+        fitMode,
+        outputName: `vidhak-${start}-${end}${ratioTag}.mp4`
+      }, title);
     });
 
     downloadBtn.addEventListener('click', () => {
@@ -821,22 +893,20 @@
       a.click();
     });
 
-    useEditedAsBaseBtn.addEventListener('click', async () => {
+    useEditedAsBaseBtn.addEventListener('click', () => {
       if (!editedBlob) return;
-      const buf = await editedBlob.arrayBuffer();
-      applyCachedBase(editedFilename, new Uint8Array(buf), 'video/mp4', false);
-      appendMessage('ai', 'Set the edited video as your new base clip. You can now apply additional edits on top of it.');
+      const nextBase = new File([editedBlob], editedFilename, { type: 'video/mp4' });
+      setBaseFile(nextBase, false);
+      appendMessage('ai', 'Promoted the edited video as your new base clip. You can now stack more edits on top of it.');
     });
 
     $('transcribeBtn').addEventListener('click', async () => {
-      if (!baseBytes || isBusy) return;
-      const inName = `input.${getExt(baseName)}`;
+      if (!baseFile || isBusy) return;
+      const inName = `input.${getExt(baseFile.name)}`;
       setBusy(true, 'Extracting audio & transcribing...', 'Extracting 16kHz mono MP3 locally...', 15);
       try {
         await ensureFFmpeg();
-        await safeDelete(inName);
-        await safeDelete('audio.mp3');
-        await ffmpeg.writeFile(inName, new Uint8Array(baseBytes));
+        await ffmpeg.writeFile(inName, await fetchFile(baseFile));
         await ffmpeg.exec(['-i', inName, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', 'audio.mp3']);
         const audioData = await ffmpeg.readFile('audio.mp3');
         const audioBlob = new Blob([audioData], { type: 'audio/mpeg' });
@@ -853,7 +923,7 @@
         $('transcriptBox').textContent = data.text || '(No speech detected)';
         $('transcriptDrawer').hidden = false;
         $('transcriptDrawer').open = true;
-        appendMessage('ai', 'Transcript ready! Ask me to find highlights, remove pauses, or cut specific sentences.');
+        appendMessage('ai', 'Transcript ready! Ask me to find highlights, cut specific moments, or export clips in 9:16, 16:9, or any custom ratio.');
       } catch (err) {
         log(`Transcribe error: ${err instanceof Error ? err.message : String(err)}`);
         appendMessage('ai', `Transcription failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -875,7 +945,7 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'btn btn--amber';
-        btn.textContent = `Apply & Watch: ${action.label || 'Run Edit'}`;
+        btn.textContent = `Apply & Preview: ${action.label || 'Run Edit'}`;
         btn.addEventListener('click', () => runVideoEdit(action, `Applying: ${action.label || 'AI edit'}...`));
         bar.appendChild(btn);
         div.appendChild(bar);
@@ -896,10 +966,12 @@
 
       const thinkingEl = appendMessage('ai', 'Thinking...');
       try {
-        const videoContext = baseBytes ? {
-          fileName: baseName,
+        const videoContext = baseFile ? {
+          fileName: baseFile.name,
           durationSec: Number((videoPlayer.duration || 0).toFixed(2)),
           resolution: videoPlayer.videoWidth ? `${videoPlayer.videoWidth}x${videoPlayer.videoHeight}` : 'unknown',
+          selectedRatio: ratioSelect.value,
+          selectedFitMode: fitModeSelect.value,
           viewingTab: activeTab,
           hasEditedPreview: Boolean(editedUrl),
           transcript: transcriptData ? {
