@@ -137,7 +137,7 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 300px;
+      max-width: 280px;
     }
 
     .stage-body {
@@ -220,6 +220,7 @@
     }
     .codec-banner[hidden] { display: none; }
 
+    /* Compact Control Dock */
     .dock {
       padding: 14px 16px;
       display: flex;
@@ -247,12 +248,12 @@
       background: var(--bg);
       border: 1px solid var(--border-strong);
       border-radius: 10px;
-      padding: 5px 9px;
+      padding: 4px 8px;
       font-size: 12px;
       color: var(--dim);
     }
     .time-pill input {
-      width: 58px;
+      width: 60px;
       background: transparent;
       border: 0;
       color: var(--text);
@@ -261,7 +262,7 @@
       outline: none;
     }
     .time-pill select {
-      background: var(--bg);
+      background: transparent;
       border: 0;
       color: var(--text);
       font-family: var(--font-body);
@@ -269,6 +270,7 @@
       outline: none;
       cursor: pointer;
     }
+    .time-pill select option { background: #111614; color: #f4f1ea; }
     .mini-link {
       background: transparent;
       border: 0;
@@ -279,6 +281,29 @@
       font-weight: 500;
     }
     .mini-link:hover { text-decoration: underline; }
+
+    .ratio-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .ratio-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .ratio-btn.active {
+      border-color: var(--amber);
+      background: var(--amber-soft);
+      color: var(--amber);
+      font-weight: 500;
+    }
 
     .btn {
       display: inline-flex;
@@ -334,6 +359,7 @@
     }
     .mono { font-family: var(--font-mono); font-size: 11.5px; color: var(--mint); }
 
+    /* Right Column: AI Edit Copilot */
     .chat-card {
       display: flex;
       flex-direction: column;
@@ -458,7 +484,7 @@
         <div class="stage-body">
           <div class="dropzone" id="dropzone">
             <input type="file" id="fileInput" accept="video/*" hidden />
-            <p class="eyebrow">100% LOCAL RENDERING · AI EDIT COPILOT</p>
+            <p class="eyebrow">100% LOCAL RENDERING · ANY ASPECT RATIO · AI COPILOT</p>
             <h1>Drop a video to edit <em>in your browser.</em></h1>
             <p class="sub">Export in 9:16, 16:9, 1:1, 4:5, or ask the AI Copilot for any custom ratio. Preview edits instantly before downloading.</p>
             <button class="btn btn--primary" id="pickBtn" type="button">Choose Video File</button>
@@ -482,6 +508,26 @@
         <div class="dock" id="controlDock" hidden>
           <div class="dock-row">
             <div class="trim-group">
+              <span style="font-size:12px;color:var(--dim)">Ratio:</span>
+              <div class="ratio-pills" id="ratioPills">
+                <button class="ratio-btn active" type="button" data-ratio="original">Original</button>
+                <button class="ratio-btn" type="button" data-ratio="9:16">9:16 Reels</button>
+                <button class="ratio-btn" type="button" data-ratio="16:9">16:9 YouTube</button>
+                <button class="ratio-btn" type="button" data-ratio="1:1">1:1 Square</button>
+                <button class="ratio-btn" type="button" data-ratio="4:5">4:5 Feed</button>
+              </div>
+              <div class="time-pill">
+                <span>Fit</span>
+                <select id="fitMode" aria-label="Aspect ratio fit mode">
+                  <option value="crop">Fill (Crop)</option>
+                  <option value="pad">Fit (Bars)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="dock-row">
+            <div class="trim-group">
               <div class="time-pill">
                 <span>Start</span>
                 <input type="number" id="startSec" value="0" min="0" step="0.1" />
@@ -492,33 +538,13 @@
                 <input type="number" id="endSec" value="10" min="0.1" step="0.1" />
                 <button class="mini-link" id="setEndNow" type="button" title="Use current playhead">Now</button>
               </div>
-              <div class="time-pill">
-                <span>Ratio</span>
-                <select id="ratioSelect" aria-label="Export aspect ratio">
-                  <option value="original">Original</option>
-                  <option value="9:16">9:16 (Reels/Shorts)</option>
-                  <option value="16:9">16:9 (YouTube)</option>
-                  <option value="1:1">1:1 (Square)</option>
-                  <option value="4:5">4:5 (Feed)</option>
-                </select>
-              </div>
-              <div class="time-pill" id="fitModeWrap" hidden>
-                <span>Fit</span>
-                <select id="fitModeSelect" aria-label="Aspect ratio fit mode">
-                  <option value="crop">Fill (Crop)</option>
-                  <option value="pad">Fit (Bars)</option>
-                </select>
-              </div>
+              <button class="btn btn--primary" id="trimBtn" type="button">Render &amp; Preview</button>
             </div>
-            <button class="btn btn--primary" id="renderBtn" type="button">Render Preview</button>
-          </div>
 
-          <div class="dock-row">
             <div class="trim-group">
               <button class="btn" id="transcribeBtn" type="button">Transcribe for AI</button>
               <button class="btn" id="useEditedAsBaseBtn" type="button" hidden title="Chain another edit on top of the edited video">Keep Edited as Base</button>
             </div>
-            <span style="font-size:12px;color:var(--dim)">Need 21:9, 4:3, or custom ratios? Ask the AI Copilot →</span>
           </div>
         </div>
       </div>
@@ -544,24 +570,24 @@
       <div class="chat-head">
         <div>
           <h2>AI Edit Copilot</h2>
-          <span style="font-size:12px;color:var(--dim)">Discuss edits · any ratio · preview instantly</span>
+          <span style="font-size:12px;color:var(--dim)">Discuss edits · any aspect ratio</span>
         </div>
         <span class="badge">Llama 3.3 70B</span>
       </div>
 
       <div class="chat-messages" id="chatMessages">
-        <div class="msg msg--ai">Upload a video on the left, then pick 9:16 / 16:9 from the Ratio menu or tell me what you want—e.g. "Convert to 9:16 for Reels", "Export in 21:9 cinematic without cropping", or "Find the best 15s hook and cut it".</div>
+        <div class="msg msg--ai">Upload a video on the left, pick a ratio (9:16, 16:9, 1:1, 4:5), or ask me for any custom ratio like 21:9 cinema or 4:3 classic. Every edit previews right in the player before you download.</div>
       </div>
 
       <div class="chips" id="promptChips">
-        <button class="chip" type="button" data-prompt="Convert this video to 9:16 vertical for Reels/Shorts.">9:16 Reels</button>
-        <button class="chip" type="button" data-prompt="Convert this video to 16:9 widescreen for YouTube.">16:9 YouTube</button>
-        <button class="chip" type="button" data-prompt="Find the best 15-second hook from the transcript and cut it in 9:16.">Best 15s hook</button>
-        <button class="chip" type="button" data-prompt="Convert to 21:9 cinematic ultrawide ratio.">21:9 Cinematic</button>
+        <button class="chip" type="button" data-prompt="Convert this video to 9:16 vertical for Reels/Shorts with center crop.">Convert to 9:16</button>
+        <button class="chip" type="button" data-prompt="Convert this video to 16:9 widescreen without cropping (fit with black bars).">16:9 No-Crop</button>
+        <button class="chip" type="button" data-prompt="Find the best 15-second hook from the transcript and export it in 9:16.">Best 15s (9:16)</button>
+        <button class="chip" type="button" data-prompt="Speed up the video to 1.25x.">Speed 1.25x</button>
       </div>
 
       <form class="chat-form" id="chatForm">
-        <input class="chat-input" id="chatInput" type="text" placeholder="Ask for any ratio, cut, speed, or edit idea..." autocomplete="off" />
+        <input class="chat-input" id="chatInput" type="text" placeholder="Ask for 9:16, 16:9, 21:9, cuts, speed, or ideas..." autocomplete="off" />
         <button class="btn btn--amber" id="sendChatBtn" type="submit">Send</button>
       </form>
     </aside>
@@ -581,14 +607,17 @@
     let editedUrl = null;
     let editedFilename = 'vidhak-edited.mp4';
     let activeTab = 'original';
+    let selectedRatio = 'original';
     let transcriptData = null;
     const chatHistory = [];
 
-    const RATIO_PRESETS = {
+    const RATIO_DIMS = {
       '9:16': [720, 1280],
       '16:9': [1280, 720],
       '1:1': [720, 720],
       '4:5': [720, 900],
+      '4:3': [960, 720],
+      '21:9': [1260, 540],
     };
 
     const $ = (id) => document.getElementById(id);
@@ -605,9 +634,6 @@
     const downloadBtn = $('downloadBtn');
     const replaceBtn = $('replaceBtn');
     const useEditedAsBaseBtn = $('useEditedAsBaseBtn');
-    const ratioSelect = $('ratioSelect');
-    const fitModeSelect = $('fitModeSelect');
-    const fitModeWrap = $('fitModeWrap');
     const chatMessages = $('chatMessages');
     const chatInput = $('chatInput');
     const sendChatBtn = $('sendChatBtn');
@@ -618,7 +644,8 @@
     }
 
     function buildRatioFilter(ratio, fitMode = 'crop') {
-      const dims = RATIO_PRESETS[ratio];
+      if (!ratio || ratio === 'original') return null;
+      const dims = RATIO_DIMS[ratio];
       if (!dims) return null;
       const [w, h] = dims;
       if (fitMode === 'pad') {
@@ -635,7 +662,7 @@
         busySub.textContent = sub;
         progressFill.style.width = `${Math.max(5, Math.min(100, pct))}%`;
       }
-      $('renderBtn').disabled = busy;
+      $('trimBtn').disabled = busy;
       $('transcribeBtn').disabled = busy;
       sendChatBtn.disabled = busy;
     }
@@ -719,7 +746,7 @@
       $('videoMeta').textContent = `${label} · ${dur.toFixed(1)}s · ${videoPlayer.videoWidth}×${videoPlayer.videoHeight}`;
       if (activeTab === 'original' && dur > 0) {
         $('startSec').value = '0';
-        $('endSec').value = Math.min(dur, Math.max(1, dur)).toFixed(1);
+        $('endSec').value = dur.toFixed(1);
       }
     });
 
@@ -728,10 +755,6 @@
         codecBanner.hidden = false;
         log('Browser could not decode original codec natively — offered local H.264 conversion.');
       }
-    });
-
-    ratioSelect.addEventListener('change', () => {
-      fitModeWrap.hidden = ratioSelect.value === 'original';
     });
 
     async function runVideoEdit(action, labelText) {
@@ -750,18 +773,13 @@
         if (action.type === 'trim') {
           const start = Math.max(0, Number(action.start) || 0);
           const end = Math.max(start + 0.1, Number(action.end) || 10);
-          const ratio = action.aspectRatio || 'original';
-          const fitMode = action.fitMode || fitModeSelect.value || 'crop';
-
+          const ratio = action.aspectRatio || selectedRatio;
+          const fit = action.fitMode || $('fitMode').value;
           $('startSec').value = String(start);
           $('endSec').value = String(end);
-          if (ratio && RATIO_PRESETS[ratio]) {
-            ratioSelect.value = ratio;
-            fitModeWrap.hidden = false;
-          }
 
           args = ['-ss', String(start), '-to', String(end), '-i', inName];
-          const vf = buildRatioFilter(ratio, fitMode);
+          const vf = buildRatioFilter(ratio, fit);
           if (vf) args.push('-vf', vf);
           args.push(
             '-c:v', 'libx264',
@@ -842,6 +860,13 @@
       }
     });
 
+    $('ratioPills').querySelectorAll('.ratio-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedRatio = btn.getAttribute('data-ratio') || 'original';
+        $('ratioPills').querySelectorAll('.ratio-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
     $('pickBtn').addEventListener('click', (e) => { e.stopPropagation(); fileInput.click(); });
     dropzone.addEventListener('click', () => fileInput.click());
     replaceBtn.addEventListener('click', () => fileInput.click());
@@ -866,23 +891,22 @@
     $('setStartNow').addEventListener('click', () => { $('startSec').value = videoPlayer.currentTime.toFixed(1); });
     $('setEndNow').addEventListener('click', () => { $('endSec').value = videoPlayer.currentTime.toFixed(1); });
 
-    $('renderBtn').addEventListener('click', () => {
+    $('trimBtn').addEventListener('click', () => {
       const start = Number($('startSec').value);
       const end = Number($('endSec').value);
-      const ratio = ratioSelect.value;
-      const fitMode = fitModeSelect.value;
-      const ratioTag = ratio === 'original' ? '' : `-${ratio.replace(':', 'x')}`;
-      const title = ratio === 'original'
-        ? `Trimming ${start}s → ${end}s...`
-        : `Rendering ${ratio} (${start}s → ${end}s)...`;
-      runVideoEdit({
-        type: 'trim',
-        start,
-        end,
-        aspectRatio: ratio,
-        fitMode,
-        outputName: `vidhak-${start}-${end}${ratioTag}.mp4`
-      }, title);
+      const ratioTag = selectedRatio === 'original' ? '' : `-${selectedRatio.replace(':', 'x')}`;
+      const ratioLabel = selectedRatio === 'original' ? '' : ` (${selectedRatio})`;
+      runVideoEdit(
+        {
+          type: 'trim',
+          start,
+          end,
+          aspectRatio: selectedRatio,
+          fitMode: $('fitMode').value,
+          outputName: `vidhak${ratioTag}-${start}-${end}.mp4`,
+        },
+        `Rendering ${start}s → ${end}s${ratioLabel}...`
+      );
     });
 
     downloadBtn.addEventListener('click', () => {
@@ -923,7 +947,7 @@
         $('transcriptBox').textContent = data.text || '(No speech detected)';
         $('transcriptDrawer').hidden = false;
         $('transcriptDrawer').open = true;
-        appendMessage('ai', 'Transcript ready! Ask me to find highlights, cut specific moments, or export clips in 9:16, 16:9, or any custom ratio.');
+        appendMessage('ai', 'Transcript ready! Ask me to find highlights, convert to 9:16/16:9, or cut specific sentences.');
       } catch (err) {
         log(`Transcribe error: ${err instanceof Error ? err.message : String(err)}`);
         appendMessage('ai', `Transcription failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -970,8 +994,8 @@
           fileName: baseFile.name,
           durationSec: Number((videoPlayer.duration || 0).toFixed(2)),
           resolution: videoPlayer.videoWidth ? `${videoPlayer.videoWidth}x${videoPlayer.videoHeight}` : 'unknown',
-          selectedRatio: ratioSelect.value,
-          selectedFitMode: fitModeSelect.value,
+          selectedAspectRatio: selectedRatio,
+          fitMode: $('fitMode').value,
           viewingTab: activeTab,
           hasEditedPreview: Boolean(editedUrl),
           transcript: transcriptData ? {
