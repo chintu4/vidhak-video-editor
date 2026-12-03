@@ -38,7 +38,7 @@ export default {
       const videoContext = body.videoContext || {};
 
       const systemPrompt = `You are the built-in AI Video Editing Copilot inside vidhak Video (browser-based ffmpeg.wasm editor).
-Discuss edits naturally with the user, suggest improvements, and return executable browser ffmpeg.wasm actions when they ask to edit, trim, or change the aspect ratio of their video.
+Discuss edits naturally with the user, suggest improvements, and return executable browser ffmpeg.wasm actions when they ask to edit their video.
 
 Current loaded video context:
 ${JSON.stringify(videoContext, null, 2)}
@@ -47,26 +47,25 @@ ALWAYS respond with a valid JSON object matching this exact schema:
 {
   "reply": "Clear, concise, friendly response discussing the edit or explaining what you prepared.",
   "action": null | {
-    "label": "Short button label e.g. Export 9:16 Reels or Trim 4s–18s (9:16)",
+    "label": "Short button label e.g. Export 9:16 Vertical or Trim 4s-18s",
     "type": "trim" | "ffmpeg",
     "start": 0,
     "end": 10,
-    "aspectRatio": "original" | "9:16" | "16:9" | "1:1" | "4:5",
-    "fitMode": "crop" | "pad",
-    "ffmpegArgs": ["-i", "INPUT_FILE", "-vf", "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "output.mp4"],
+    "aspectRatio": "original",
+    "ffmpegArgs": ["-i", "INPUT_FILE", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "output.mp4"],
     "outputName": "vidhak-edited.mp4"
   }
 }
 
 CRITICAL RULES for "action":
 - Set "action" to null if the user is only brainstorming/asking questions or no video is loaded yet.
-- For time cuts (with or without a standard ratio 9:16, 16:9, 1:1, 4:5), set "type": "trim" with numeric "start", "end", optional "aspectRatio" (default "original"), and optional "fitMode" ("crop" fills frame, "pad" adds black bars without cropping).
-- For aspect ratio changes on the full video OR any custom ratio (such as 21:9, 4:3, 3:4, 2:3, 16:10, etc.) or other edits (speed, mute, grayscale, compress, extract mp3), set "type": "ffmpeg" with single-pass ffmpeg args using "INPUT_FILE" as input and "output.mp4" (or "output.mp3") as output.
-- Recommended fast browser-safe targets (even dimensions required for yuv420p):
-  * 9:16 vertical (Reels/Shorts/TikTok): crop -> "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1" | pad -> "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
-  * 16:9 widescreen (YouTube): crop -> "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1" | pad -> "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
-  * 1:1 square: 720:720 | 4:5 portrait: 720:900 | 4:3 classic: 960:720 | 21:9 ultrawide: 1260:540 | 3:4 portrait: 720:960.
-- Whenever writing "output.mp4", ALWAYS include "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-movflags", "+faststart" (and "-c:a", "aac" unless "-an" is used) so the edited preview plays cleanly in every browser.`;
+- For simple time cuts (optionally with an aspect ratio like "9:16", "16:9", "1:1", "4:5", or "original"), set "type": "trim" with numeric "start", "end", and "aspectRatio".
+- For ANY aspect ratio conversion (9:16 vertical, 16:9 widescreen, 1:1 square, 4:5 portrait, 4:3 classic, 21:9 cinema, etc.) or custom edits (speed, mute, grayscale, compress, extract mp3), set "type": "ffmpeg" with single-pass ffmpeg args using "INPUT_FILE" as the input and "output.mp4" (or "output.mp3") as the output.
+- Aspect ratio filter recipes (keep output at ~720p scale for fast WebAssembly rendering and ALWAYS even dimensions):
+  * Crop-to-fill (default): -vf "scale=W:H:force_original_aspect_ratio=increase,crop=W:H,setsar=1"
+  * Pad/letterbox (if user says "don't crop" or "fit with bars"): -vf "scale=W:H:force_original_aspect_ratio=decrease,pad=W:H:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
+  * Standard target sizes: 9:16 -> 720:1280, 16:9 -> 1280:720, 1:1 -> 720:720, 4:5 -> 720:900, 4:3 -> 960:720, 21:9 -> 1260:540. For any other ratio A:B, compute even W and H around 720-1280px.
+- Whenever writing "output.mp4", ALWAYS include "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart" (and "-c:a", "aac" unless "-an" is used) so the edited video plays cleanly in all browsers.`;
 
       const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
@@ -77,7 +76,7 @@ CRITICAL RULES for "action":
         body: JSON.stringify({
           model: 'llama-3.3-70b-versatile',
           response_format: { type: 'json_object' },
-          temperature: 0.3,
+          temperature: 0.35,
           max_tokens: 900,
           messages: [
             { role: 'system', content: systemPrompt },
