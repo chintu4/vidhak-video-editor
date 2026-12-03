@@ -39,7 +39,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 20px;
+      padding: 12px 18px;
       border-bottom: 1px solid var(--border);
       gap: 10px;
       flex-wrap: wrap;
@@ -88,13 +88,13 @@
       display: grid;
       grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
       gap: 18px;
-      padding: 18px 20px 24px;
+      padding: 16px 18px 24px;
       max-width: 1460px;
       width: 100%;
       margin: 0 auto;
     }
     @media (max-width: 960px) {
-      .studio { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 14px; }
+      .studio { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 12px; }
     }
 
     .stage-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; width: 100%; }
@@ -116,6 +116,7 @@
       gap: 8px;
       flex-wrap: wrap;
     }
+    .stage-bar[hidden] { display: none; }
     .segmented {
       display: inline-flex;
       background: var(--bg);
@@ -149,7 +150,7 @@
     .stage-body {
       position: relative;
       background: #050706;
-      min-height: 290px;
+      min-height: 280px;
       width: 100%;
       display: flex;
       align-items: center;
@@ -160,10 +161,10 @@
       padding: 34px 18px;
       text-align: center;
       width: 100%;
-      max-width: 100%;
       cursor: pointer;
       transition: background 0.2s;
     }
+    .dropzone[hidden] { display: none; }
     .dropzone.drag { background: rgba(224, 163, 74, 0.07); }
     .eyebrow {
       font-family: var(--font-mono);
@@ -227,12 +228,12 @@
       transition: width 0.2s ease;
     }
     .overlay-title { font-size: 15px; font-weight: 500; }
-    .overlay-sub { font-family: var(--font-mono); font-size: 12px; color: var(--dim); }
+    .overlay-sub { font-family: var(--font-mono); font-size: 12px; color: var(--dim); max-width: 36ch; line-height: 1.5; }
 
     .codec-banner {
       position: absolute;
       inset: 0;
-      background: rgba(9, 12, 10, 0.94);
+      background: rgba(9, 12, 10, 0.95);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -251,6 +252,7 @@
       gap: 10px;
       background: var(--surface);
     }
+    .dock[hidden] { display: none; }
     .dock-row {
       display: flex;
       flex-wrap: wrap;
@@ -345,6 +347,7 @@
       white-space: nowrap;
       max-width: 100%;
     }
+    .btn[hidden] { display: none; }
     .btn:hover:not(:disabled) { background: rgba(244, 241, 234, 0.06); }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .btn--primary { background: var(--text); color: #090c0a; border-color: transparent; }
@@ -359,6 +362,7 @@
       padding: 10px 14px;
       width: 100%;
     }
+    details.drawer[hidden] { display: none; }
     details.drawer summary {
       cursor: pointer;
       font-size: 12.5px;
@@ -387,12 +391,12 @@
       display: flex;
       flex-direction: column;
       height: calc(100vh - 96px);
-      min-height: 460px;
+      min-height: 440px;
       position: sticky;
       top: 18px;
       padding: 14px;
     }
-    @media (max-width: 960px) { .chat-card { position: static; height: 480px; } }
+    @media (max-width: 960px) { .chat-card { position: static; height: 460px; } }
     .chat-head {
       display: flex;
       align-items: center;
@@ -505,7 +509,7 @@
   <main class="studio">
     <section class="stage-col">
       <div class="card">
-        <div class="stage-bar" id="stageBar">
+        <div class="stage-bar" id="stageBar" hidden>
           <div class="segmented" role="tablist" aria-label="Preview mode">
             <button class="seg-btn active" id="tabOriginal" type="button">Original</button>
             <button class="seg-btn" id="tabEdited" type="button" disabled>Edited Preview</button>
@@ -747,6 +751,7 @@
       tabEdited.classList.toggle('active', tab === 'edited');
       const targetUrl = tab === 'edited' && editedUrl ? editedUrl : baseUrl;
       if (targetUrl) {
+        videoPlayer.hidden = false;
         videoPlayer.src = targetUrl;
         videoPlayer.load();
       }
@@ -771,6 +776,7 @@
 
       dropzone.hidden = true;
       videoPlayer.hidden = false;
+      $('stageBar').hidden = false;
       $('controlDock').hidden = false;
       replaceBtn.hidden = false;
       codecBanner.hidden = true;
