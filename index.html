@@ -24,12 +24,14 @@
       --font-mono: "JetBrains Mono", monospace;
     }
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
       background: var(--bg);
       color: var(--text);
       font-family: var(--font-body);
       min-height: 100vh;
+      max-width: 100vw;
+      overflow-x: hidden;
       display: flex;
       flex-direction: column;
     }
@@ -37,17 +39,17 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 24px;
+      padding: 12px 20px;
       border-bottom: 1px solid var(--border);
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
     }
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
       font-family: var(--font-display);
-      font-size: 24px;
+      font-size: 23px;
       color: var(--text);
       text-decoration: none;
     }
@@ -61,15 +63,15 @@
       background: linear-gradient(150deg, var(--amber), #b9772b);
     }
     .brand__mark svg { width: 13px; height: 13px; }
-    .top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .status-dot {
       display: inline-flex;
       align-items: center;
       gap: 7px;
       font-family: var(--font-mono);
-      font-size: 11.5px;
+      font-size: 11px;
       color: var(--dim);
-      padding: 5px 11px;
+      padding: 5px 10px;
       border-radius: 999px;
       border: 1px solid var(--border);
     }
@@ -84,30 +86,34 @@
     .studio {
       flex: 1;
       display: grid;
-      grid-template-columns: 1.45fr 1fr;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
       gap: 18px;
-      padding: 18px 24px 24px;
+      padding: 18px 20px 24px;
       max-width: 1460px;
       width: 100%;
       margin: 0 auto;
     }
-    @media (max-width: 960px) { .studio { grid-template-columns: 1fr; padding: 14px; } }
+    @media (max-width: 960px) {
+      .studio { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 14px; }
+    }
 
-    .stage-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .stage-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; width: 100%; }
     .card {
       background: var(--surface);
       border: 1px solid var(--border-strong);
       border-radius: 14px;
       overflow: hidden;
+      width: 100%;
+      min-width: 0;
     }
 
     .stage-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 16px;
+      padding: 10px 14px;
       border-bottom: 1px solid var(--border);
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
     }
     .segmented {
@@ -122,9 +128,9 @@
       background: transparent;
       color: var(--dim);
       font-family: var(--font-body);
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 500;
-      padding: 5px 13px;
+      padding: 5px 12px;
       border-radius: 999px;
       cursor: pointer;
     }
@@ -132,65 +138,83 @@
     .seg-btn:disabled { opacity: 0.35; cursor: not-allowed; }
     .stage-meta {
       font-family: var(--font-mono);
-      font-size: 11.5px;
+      font-size: 11px;
       color: var(--dim);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 280px;
+      max-width: 220px;
     }
 
     .stage-body {
       position: relative;
       background: #050706;
-      min-height: 350px;
+      min-height: 290px;
+      width: 100%;
       display: flex;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
     }
     .dropzone {
-      padding: 46px 28px;
+      padding: 34px 18px;
       text-align: center;
       width: 100%;
+      max-width: 100%;
       cursor: pointer;
       transition: background 0.2s;
     }
     .dropzone.drag { background: rgba(224, 163, 74, 0.07); }
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.14em;
+      font-size: 10.5px;
+      letter-spacing: 0.12em;
       color: var(--amber);
       margin: 0 0 10px;
+      line-height: 1.5;
     }
-    h1 { font-family: var(--font-display); font-weight: 400; font-size: 40px; line-height: 1.08; margin: 0; }
+    h1 {
+      font-family: var(--font-display);
+      font-weight: 400;
+      font-size: clamp(30px, 5.5vw, 42px);
+      line-height: 1.08;
+      margin: 0;
+    }
     h1 em { color: var(--amber); font-style: italic; }
-    .sub { color: var(--dim); font-size: 14px; max-width: 46ch; margin: 12px auto 22px; line-height: 1.55; }
+    .sub {
+      color: var(--dim);
+      font-size: 13.5px;
+      max-width: 42ch;
+      margin: 12px auto 20px;
+      line-height: 1.55;
+    }
 
     video {
       width: 100%;
-      max-height: 450px;
+      max-width: 100%;
+      max-height: 440px;
       display: block;
       background: #000;
     }
+    video[hidden] { display: none; }
 
     .overlay {
       position: absolute;
       inset: 0;
-      background: rgba(9, 12, 10, 0.86);
+      background: rgba(9, 12, 10, 0.88);
       backdrop-filter: blur(6px);
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 12px;
-      padding: 24px;
+      padding: 20px;
       z-index: 5;
       text-align: center;
     }
     .overlay[hidden] { display: none; }
     .progress-track {
-      width: min(320px, 85%);
+      width: min(300px, 85%);
       height: 6px;
       background: rgba(244, 241, 234, 0.14);
       border-radius: 999px;
@@ -208,23 +232,23 @@
     .codec-banner {
       position: absolute;
       inset: 0;
-      background: rgba(9, 12, 10, 0.92);
+      background: rgba(9, 12, 10, 0.94);
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 12px;
-      padding: 24px;
+      padding: 20px;
       text-align: center;
       z-index: 4;
     }
     .codec-banner[hidden] { display: none; }
 
     .dock {
-      padding: 14px 16px;
+      padding: 12px 14px;
       display: flex;
       flex-direction: column;
-      gap: 11px;
+      gap: 10px;
       background: var(--surface);
     }
     .dock-row {
@@ -232,18 +256,19 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
     }
     .trim-group {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       flex-wrap: wrap;
+      max-width: 100%;
     }
     .time-pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       background: var(--bg);
       border: 1px solid var(--border-strong);
       border-radius: 10px;
@@ -252,12 +277,12 @@
       color: var(--dim);
     }
     .time-pill input {
-      width: 58px;
+      width: 54px;
       background: transparent;
       border: 0;
       color: var(--text);
       font-family: var(--font-mono);
-      font-size: 12.5px;
+      font-size: 12px;
       outline: none;
     }
     .time-pill select {
@@ -265,7 +290,7 @@
       border: 0;
       color: var(--text);
       font-family: var(--font-body);
-      font-size: 12.5px;
+      font-size: 12px;
       outline: none;
       cursor: pointer;
     }
@@ -276,10 +301,9 @@
       color: var(--amber);
       font-size: 11px;
       cursor: pointer;
-      padding: 2px 4px;
+      padding: 2px 3px;
       font-weight: 500;
     }
-    .mini-link:hover { text-decoration: underline; }
 
     .ratio-pills {
       display: inline-flex;
@@ -292,8 +316,8 @@
       background: var(--bg);
       color: var(--dim);
       font-family: var(--font-mono);
-      font-size: 11.5px;
-      padding: 5px 10px;
+      font-size: 11px;
+      padding: 5px 9px;
       border-radius: 999px;
       cursor: pointer;
     }
@@ -309,23 +333,23 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: 999px;
       border: 1px solid var(--border-strong);
       background: transparent;
       color: var(--text);
       font-family: var(--font-body);
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
+      max-width: 100%;
     }
     .btn:hover:not(:disabled) { background: rgba(244, 241, 234, 0.06); }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .btn--primary { background: var(--text); color: #090c0a; border-color: transparent; }
     .btn--primary:hover:not(:disabled) { background: #fff; }
     .btn--amber { background: var(--amber); color: #090c0a; border-color: transparent; font-weight: 600; }
-    .btn--amber:hover:not(:disabled) { filter: brightness(1.07); }
     .btn--mint { background: rgba(127, 191, 161, 0.16); color: var(--mint); border-color: rgba(127, 191, 161, 0.35); }
 
     details.drawer {
@@ -333,10 +357,11 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 10px 14px;
+      width: 100%;
     }
     details.drawer summary {
       cursor: pointer;
-      font-size: 13px;
+      font-size: 12.5px;
       color: var(--dim);
       font-weight: 500;
       list-style: none;
@@ -349,36 +374,36 @@
       margin-top: 10px;
       padding-top: 10px;
       border-top: 1px solid var(--border);
-      font-size: 13px;
+      font-size: 12.5px;
       color: var(--dim);
-      max-height: 150px;
+      max-height: 140px;
       overflow-y: auto;
       white-space: pre-wrap;
       line-height: 1.5;
     }
-    .mono { font-family: var(--font-mono); font-size: 11.5px; color: var(--mint); }
+    .mono { font-family: var(--font-mono); font-size: 11px; color: var(--mint); }
 
     .chat-card {
       display: flex;
       flex-direction: column;
       height: calc(100vh - 96px);
-      min-height: 520px;
+      min-height: 460px;
       position: sticky;
       top: 18px;
-      padding: 16px;
+      padding: 14px;
     }
-    @media (max-width: 960px) { .chat-card { position: static; height: 520px; } }
+    @media (max-width: 960px) { .chat-card { position: static; height: 480px; } }
     .chat-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding-bottom: 12px;
+      padding-bottom: 10px;
       border-bottom: 1px solid var(--border);
     }
-    .chat-head h2 { font-family: var(--font-display); font-weight: 400; font-size: 24px; margin: 0; }
+    .chat-head h2 { font-family: var(--font-display); font-weight: 400; font-size: 22px; margin: 0; }
     .badge {
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--amber);
       background: var(--amber-soft);
       padding: 3px 9px;
@@ -387,18 +412,19 @@
     .chat-messages {
       flex: 1;
       overflow-y: auto;
-      padding: 14px 2px;
+      padding: 12px 2px;
       display: flex;
       flex-direction: column;
       gap: 10px;
     }
     .msg {
       max-width: 92%;
-      padding: 10px 13px;
+      padding: 10px 12px;
       border-radius: 12px;
-      font-size: 13.5px;
+      font-size: 13px;
       line-height: 1.5;
       white-space: pre-wrap;
+      word-break: break-word;
     }
     .msg--ai {
       align-self: flex-start;
@@ -412,19 +438,19 @@
       font-weight: 500;
     }
     .msg-action {
-      margin-top: 10px;
-      padding-top: 9px;
+      margin-top: 9px;
+      padding-top: 8px;
       border-top: 1px solid var(--border);
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 6px;
     }
     .clip-list {
       font-family: var(--font-mono);
       font-size: 11px;
       color: var(--dim);
       background: var(--bg);
-      padding: 7px 9px;
+      padding: 6px 8px;
       border-radius: 7px;
       line-height: 1.45;
     }
@@ -432,29 +458,30 @@
       display: flex;
       gap: 6px;
       flex-wrap: wrap;
-      padding: 10px 0;
+      padding: 8px 0;
       border-top: 1px solid var(--border);
     }
     .chip {
-      font-size: 11.5px;
+      font-size: 11px;
       color: var(--dim);
       background: var(--bg);
       border: 1px solid var(--border-strong);
       border-radius: 999px;
-      padding: 5px 10px;
+      padding: 5px 9px;
       cursor: pointer;
     }
     .chip:hover { color: var(--text); border-color: var(--amber); }
-    .chat-form { display: flex; gap: 8px; }
+    .chat-form { display: flex; gap: 7px; }
     .chat-input {
       flex: 1;
+      min-width: 0;
       background: var(--bg);
       border: 1px solid var(--border-strong);
       border-radius: 999px;
-      padding: 10px 15px;
+      padding: 9px 14px;
       color: var(--text);
       font-family: var(--font-body);
-      font-size: 13.5px;
+      font-size: 13px;
       outline: none;
     }
     .chat-input:focus { border-color: var(--amber); }
@@ -469,7 +496,7 @@
       vidhak <em>video</em>
     </a>
     <div class="top-actions">
-      <span class="status-dot" id="engineStatus">Local WebAssembly Ready</span>
+      <span class="status-dot" id="engineStatus">Local Engine Ready</span>
       <button class="btn" id="replaceBtn" type="button" hidden>Replace Video</button>
       <button class="btn btn--mint" id="downloadBtn" type="button" hidden>Download Edited MP4</button>
     </div>
@@ -478,7 +505,7 @@
   <main class="studio">
     <section class="stage-col">
       <div class="card">
-        <div class="stage-bar" id="stageBar" hidden>
+        <div class="stage-bar" id="stageBar">
           <div class="segmented" role="tablist" aria-label="Preview mode">
             <button class="seg-btn active" id="tabOriginal" type="button">Original</button>
             <button class="seg-btn" id="tabEdited" type="button" disabled>Edited Preview</button>
@@ -489,9 +516,9 @@
         <div class="stage-body">
           <div class="dropzone" id="dropzone">
             <input type="file" id="fileInput" accept="video/*" hidden />
-            <p class="eyebrow">100% LOCAL RENDERING · STORY STITCHING · SILENCE CUT · DUB AUDIO</p>
+            <p class="eyebrow">LOCAL RENDERING · 9:16 &amp; 16:9 · STORY CUTS · DUBBING</p>
             <h1>Drop a video to edit <em>in your browser.</em></h1>
-            <p class="sub">Cut silent gaps, rearrange clips into a story arc, attach a voiceover/dub audio track, and export in 9:16, 16:9, or any custom ratio.</p>
+            <p class="sub">Export in 9:16, 16:9, or any ratio. Cut silent parts, stitch story clips, or replace audio—all locally with instant preview.</p>
             <button class="btn btn--primary" id="pickBtn" type="button">Choose Video File</button>
           </div>
 
@@ -499,7 +526,7 @@
 
           <div class="codec-banner" id="codecBanner" hidden>
             <div class="overlay-title">This video codec isn't natively playable in your browser</div>
-            <div class="overlay-sub">Click below to convert it locally into a browser-playable H.264 MP4 (no upload needed).</div>
+            <div class="overlay-sub">Convert it locally into a browser-playable H.264 MP4 without re-uploading.</div>
             <button class="btn btn--amber" id="fixCodecBtn" type="button">Convert &amp; Preview Locally</button>
           </div>
 
@@ -562,7 +589,7 @@
 
       <details class="drawer" id="transcriptDrawer" hidden>
         <summary>
-          <span>Transcript &amp; Timestamps (shared with AI Copilot)</span>
+          <span>Transcript &amp; Timestamps</span>
           <span id="transcriptBadge" style="font-family:var(--font-mono);font-size:11px;color:var(--mint)">Ready</span>
         </summary>
         <div class="drawer-body" id="transcriptBox"></div>
@@ -571,7 +598,7 @@
       <details class="drawer">
         <summary>
           <span>Technical Logs</span>
-          <span style="font-family:var(--font-mono);font-size:11px;color:var(--dim)">Click to inspect</span>
+          <span style="font-family:var(--font-mono);font-size:11px;color:var(--dim)">Inspect</span>
         </summary>
         <div class="drawer-body mono" id="logBox">Ready.</div>
       </details>
@@ -587,7 +614,7 @@
       </div>
 
       <div class="chat-messages" id="chatMessages">
-        <div class="msg msg--ai">Tell me what you want to build—I can cut out silent/dead-air stretches, rearrange clips into a story arc, write a voiceover/dubbing script, and export in 9:16, 16:9, or any ratio.</div>
+        <div class="msg msg--ai">Drop a video on the left to start. Ask me to cut silent gaps, rearrange clips into a story, write a voiceover script, or export in 9:16, 16:9, or any ratio.</div>
       </div>
 
       <div class="chips" id="promptChips">
@@ -598,7 +625,7 @@
       </div>
 
       <form class="chat-form" id="chatForm">
-        <input class="chat-input" id="chatInput" type="text" placeholder="Ask to cut silences, build a story, dub script, or change ratio..." autocomplete="off" />
+        <input class="chat-input" id="chatInput" type="text" placeholder="Ask to cut silences, build a story, or change ratio..." autocomplete="off" />
         <button class="btn btn--amber" id="sendChatBtn" type="submit">Send</button>
       </form>
     </aside>
@@ -683,7 +710,7 @@
 
     async function ensureFFmpeg() {
       if (ffmpegReady) return;
-      $('engineStatus').textContent = 'Loading WebAssembly engine...';
+      $('engineStatus').textContent = 'Loading WebAssembly...';
       busySub.textContent = 'Downloading ffmpeg.wasm (~31 MB, cached by browser)...';
       ffmpeg.on('log', ({ message }) => log(message));
       ffmpeg.on('progress', ({ progress }) => {
@@ -701,7 +728,7 @@
         classWorkerURL: await toBlobURL(`${ffmpegBase}/worker.js`, 'text/javascript'),
       });
       ffmpegReady = true;
-      $('engineStatus').textContent = 'ffmpeg.wasm Active · Local';
+      $('engineStatus').textContent = 'Local Engine Ready';
     }
 
     function getExt(name) {
@@ -744,7 +771,6 @@
 
       dropzone.hidden = true;
       videoPlayer.hidden = false;
-      $('stageBar').hidden = false;
       $('controlDock').hidden = false;
       replaceBtn.hidden = false;
       codecBanner.hidden = true;
@@ -926,13 +952,12 @@
       }
     }
 
-    // Voiceover / Dubbing audio track replacement
     $('pickDubBtn').addEventListener('click', () => dubInput.click());
     dubInput.addEventListener('change', () => {
       const f = dubInput.files?.[0];
       if (!f) return;
       dubFile = f;
-      $('pickDubBtn').textContent = `Dub: ${f.name.slice(0, 14)}`;
+      $('pickDubBtn').textContent = `Dub: ${f.name.slice(0, 12)}`;
       $('applyDubBtn').hidden = false;
       log(`Selected dubbing audio: ${f.name}`);
     });
