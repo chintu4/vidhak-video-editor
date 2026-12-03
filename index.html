@@ -228,12 +228,12 @@
       transition: width 0.2s ease;
     }
     .overlay-title { font-size: 15px; font-weight: 500; }
-    .overlay-sub { font-family: var(--font-mono); font-size: 12px; color: var(--dim); max-width: 36ch; line-height: 1.5; }
+    .overlay-sub { font-family: var(--font-mono); font-size: 12px; color: var(--dim); max-width: 38ch; line-height: 1.5; }
 
     .codec-banner {
       position: absolute;
       inset: 0;
-      background: rgba(9, 12, 10, 0.95);
+      background: rgba(9, 12, 10, 0.96);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -519,19 +519,19 @@
 
         <div class="stage-body">
           <div class="dropzone" id="dropzone">
-            <input type="file" id="fileInput" accept="video/*" hidden />
-            <p class="eyebrow">LOCAL RENDERING · 9:16 &amp; 16:9 · STORY CUTS · DUBBING</p>
+            <input type="file" id="fileInput" accept="video/*,.mkv,.avi,.mov,.webm,.mp4,.m4v,.3gp" hidden />
+            <p class="eyebrow">LOCAL RENDERING · AUTO H.264 PLAYBACK · STORY CUTS</p>
             <h1>Drop a video to edit <em>in your browser.</em></h1>
-            <p class="sub">Export in 9:16, 16:9, or any ratio. Cut silent parts, stitch story clips, or replace audio—all locally with instant preview.</p>
+            <p class="sub">Export in 9:16, 16:9, or any ratio. Any unplayable codec (HEVC/MKV/AVI) is automatically converted to browser-ready H.264 MP4.</p>
             <button class="btn btn--primary" id="pickBtn" type="button">Choose Video File</button>
           </div>
 
-          <video id="videoPlayer" controls playsinline hidden></video>
+          <video id="videoPlayer" controls playsinline preload="metadata" hidden></video>
 
           <div class="codec-banner" id="codecBanner" hidden>
-            <div class="overlay-title">This video codec isn't natively playable in your browser</div>
-            <div class="overlay-sub">Convert it locally into a browser-playable H.264 MP4 without re-uploading.</div>
-            <button class="btn btn--amber" id="fixCodecBtn" type="button">Convert &amp; Preview Locally</button>
+            <div class="overlay-title" id="codecBannerTitle">Converting video for browser playback...</div>
+            <div class="overlay-sub" id="codecBannerSub">This format/codec isn't natively playable in your browser—transcoding locally to H.264 MP4 now.</div>
+            <button class="btn btn--amber" id="fixCodecBtn" type="button">Convert Now</button>
           </div>
 
           <div class="overlay" id="busyOverlay" hidden>
@@ -652,6 +652,7 @@
     let activeTab = 'original';
     let selectedRatio = 'original';
     let transcriptData = null;
+    let autoConvertedCurrent = false;
     const chatHistory = [];
 
     const RATIO_DIMS = {
@@ -684,7 +685,7 @@
 
     function log(msg) {
       const box = $('logBox');
-      box.textContent = (msg + '\n' + (box.textContent || '')).slice(0, 2200);
+      box.textContent = (msg + '\n' + (box.textContent || '')).slice(0, 2400);
     }
 
     function buildRatioFilter(ratio, fitMode = 'crop') {
@@ -757,6 +758,51 @@
       }
     }
 
+    async function convertToPlayableMp4(sourceFile, keepAsEdit = false) {
+      if (!sourceFile || isBusy) return;
+      const inName = `raw_in.${getExt(sourceFile.name)}`;
+      setBusy(true, 'Making video browser-playable...', 'Transcoding locally to H.264 MP4 (zero upload)...', 12);
+      try {
+        await ensureFFmpeg();
+        await safeDelete(inName);
+        await safeDelete('playable.mp4');
+        await ffmpeg.writeFile(inName, await fetchFile(sourceFile));
+        const code = await ffmpeg.exec([
+          '-i', inName,
+          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '24',
+          '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac', '-ar', '44100', '-ac', '2',
+          '-movflags', '+faststart',
+          'playable.mp4'
+        ]);
+        if (code !== 0) throw new Error(`FFmpeg transcode exited with code ${code}`);
+        const data = await ffmpeg.readFile('playable.mp4');
+        if (!data || data.length < 100) throw new Error('Converted MP4 was empty.');
+        const mp4Blob = new Blob([data], { type: 'video/mp4' });
+        const mp4File = new File(
+          [mp4Blob],
+          sourceFile.name.replace(/\.[^.]+$/, '') + '-h264.mp4',
+          { type: 'video/mp4' }
+        );
+        if (keepAsEdit) {
+          presentEditedVideo(mp4Blob, mp4File.name, 'Converted output to browser-playable H.264 MP4.');
+        } else {
+          autoConvertedCurrent = true;
+          setBaseFile(mp4File, false);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        log(`Playback conversion error: ${msg}`);
+        codecBanner.hidden = false;
+        $('codecBannerTitle').textContent = 'Could not decode this video file';
+        $('codecBannerSub').textContent = `${msg} — try a different MP4/MOV/WebM clip or inspect Technical Logs.`;
+      } finally {
+        await safeDelete(inName);
+        await safeDelete('playable.mp4');
+        setBusy(false);
+      }
+    }
+
     function setBaseFile(file, isFromEdit = false) {
       if (!file) return;
       if (baseUrl) URL.revokeObjectURL(baseUrl);
@@ -764,6 +810,7 @@
       baseUrl = URL.createObjectURL(file);
 
       if (!isFromEdit) {
+        autoConvertedCurrent = false;
         if (editedUrl) URL.revokeObjectURL(editedUrl);
         editedBlob = null;
         editedUrl = null;
@@ -809,8 +856,16 @@
       }
     });
 
-    videoPlayer.addEventListener('error', () => {
-      if (baseFile && activeTab === 'original') {
+    videoPlayer.addEventListener('error', async () => {
+      if (!baseFile || isBusy) return;
+      if (activeTab === 'original' && !autoConvertedCurrent) {
+        log('Original video not natively decodable in browser — auto-converting to H.264 MP4...');
+        await convertToPlayableMp4(baseFile, false);
+      } else if (activeTab === 'edited' && editedBlob) {
+        log('Edited preview needed H.264 re-wrap — converting locally...');
+        const f = new File([editedBlob], editedFilename, { type: 'video/mp4' });
+        await convertToPlayableMp4(f, true);
+      } else {
         codecBanner.hidden = false;
       }
     });
@@ -996,26 +1051,8 @@
       }
     });
 
-    $('fixCodecBtn').addEventListener('click', async () => {
-      if (!baseFile) return;
-      const inName = `input.${getExt(baseFile.name)}`;
-      setBusy(true, 'Converting video for browser playback...', 'Transcoding to H.264 MP4 locally...', 10);
-      try {
-        await ensureFFmpeg();
-        await ffmpeg.writeFile(inName, await fetchFile(baseFile));
-        const code = await ffmpeg.exec([
-          '-i', inName, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
-          '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', 'converted.mp4'
-        ]);
-        if (code !== 0) throw new Error('Conversion failed');
-        const data = await ffmpeg.readFile('converted.mp4');
-        const convertedFile = new File([data], baseFile.name.replace(/\.[^.]+$/, '') + '.mp4', { type: 'video/mp4' });
-        setBaseFile(convertedFile, false);
-      } finally {
-        await safeDelete(inName);
-        await safeDelete('converted.mp4');
-        setBusy(false);
-      }
+    $('fixCodecBtn').addEventListener('click', () => {
+      if (baseFile) convertToPlayableMp4(baseFile, false);
     });
 
     $('ratioPills').querySelectorAll('.ratio-btn').forEach((btn) => {
