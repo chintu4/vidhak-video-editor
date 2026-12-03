@@ -1,0 +1,10 @@
+name = "vidhak-video-editor-proxy"
+main = "worker/index.ts"
+compatibility_date = "2026-12-03"
+
+[vars]
+PAGES_ORIGIN = "https://vidhak-video-editor.pages.dev"
+
+[[routes]]
+pattern = "vidhak.com/ai-video-editor*"
+zone_name = "vidhak.com"

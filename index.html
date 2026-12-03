@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>vidhak Video — Browser AI Video Editor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand__mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#0a0d0b" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M12 7v11"/></svg>
+      </span>
+      vidhak <em>video</em>
+    </a>
+    <div class="status-pill" id="engineStatus">Engine idle · 100% local WebAssembly</div>
+  </header>
+
+  <main class="workspace">
+    <section class="panel preview-panel">
+      <div class="dropzone" id="dropzone">
+        <input type="file" id="fileInput" accept="video/*" hidden />
+        <p class="eyebrow">ZERO UPLOAD · LOCAL FFMPEG.WASM + GROQ WHISPER</p>
+        <h1>Drop a video to cut <em>in your browser.</em></h1>
+        <p class="sub">Video trimming, audio extraction, and rendering run locally on your device. Only compressed audio is sent to AI for transcription and smart cuts.</p>
+        <button class="btn btn--primary" id="pickBtn" type="button">Choose video file</button>
+      </div>
+      <div class="player-wrap" id="playerWrap" hidden>
+        <video id="videoPlayer" controls playsinline></video>
+        <div class="player-meta" id="videoMeta"></div>
+      </div>
+    </section>
+
+    <aside class="panel controls-panel">
+      <div class="block">
+        <h2>1. AI Transcript &amp; Smart Cut</h2>
+        <p class="hint">Extracts mono 16kHz MP3 locally (~1 MB) and transcribes via Groq Whisper Large v3 Turbo.</p>
+        <button class="btn" id="transcribeBtn" type="button" disabled>Extract Audio &amp; Transcribe</button>
+        <div class="transcript-box" id="transcriptBox">No transcript yet.</div>
+      </div>
+
+      <div class="block">
+        <h2>2. Trim &amp; Export Locally</h2>
+        <div class="grid-2">
+          <label>Start (sec)
+            <input type="number" id="startSec" value="0" min="0" step="0.1" />
+          </label>
+          <label>End (sec)
+            <input type="number" id="endSec" value="10" min="0.1" step="0.1" />
+          </label>
+        </div>
+        <button class="btn btn--primary" id="trimBtn" type="button" disabled>Cut &amp; Download MP4</button>
+      </div>
+
+      <pre class="log-box" id="logBox">Ready.</pre>
+    </aside>
+  </main>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
