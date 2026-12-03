@@ -143,13 +143,13 @@
     .stage-body {
       position: relative;
       background: #050706;
-      min-height: 360px;
+      min-height: 350px;
       display: flex;
       align-items: center;
       justify-content: center;
     }
     .dropzone {
-      padding: 48px 28px;
+      padding: 46px 28px;
       text-align: center;
       width: 100%;
       cursor: pointer;
@@ -165,11 +165,11 @@
     }
     h1 { font-family: var(--font-display); font-weight: 400; font-size: 40px; line-height: 1.08; margin: 0; }
     h1 em { color: var(--amber); font-style: italic; }
-    .sub { color: var(--dim); font-size: 14px; max-width: 44ch; margin: 12px auto 22px; line-height: 1.55; }
+    .sub { color: var(--dim); font-size: 14px; max-width: 46ch; margin: 12px auto 22px; line-height: 1.55; }
 
     video {
       width: 100%;
-      max-height: 460px;
+      max-height: 450px;
       display: block;
       background: #000;
     }
@@ -177,7 +177,7 @@
     .overlay {
       position: absolute;
       inset: 0;
-      background: rgba(9, 12, 10, 0.84);
+      background: rgba(9, 12, 10, 0.86);
       backdrop-filter: blur(6px);
       display: flex;
       flex-direction: column;
@@ -220,12 +220,11 @@
     }
     .codec-banner[hidden] { display: none; }
 
-    /* Compact Control Dock */
     .dock {
       padding: 14px 16px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 11px;
       background: var(--surface);
     }
     .dock-row {
@@ -238,7 +237,7 @@
     .trim-group {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
       flex-wrap: wrap;
     }
     .time-pill {
@@ -253,7 +252,7 @@
       color: var(--dim);
     }
     .time-pill input {
-      width: 60px;
+      width: 58px;
       background: transparent;
       border: 0;
       color: var(--text);
@@ -310,7 +309,7 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      padding: 8px 15px;
+      padding: 8px 14px;
       border-radius: 999px;
       border: 1px solid var(--border-strong);
       background: transparent;
@@ -359,7 +358,6 @@
     }
     .mono { font-family: var(--font-mono); font-size: 11.5px; color: var(--mint); }
 
-    /* Right Column: AI Edit Copilot */
     .chat-card {
       display: flex;
       flex-direction: column;
@@ -418,10 +416,17 @@
       padding-top: 9px;
       border-top: 1px solid var(--border);
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .clip-list {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--dim);
+      background: var(--bg);
+      padding: 7px 9px;
+      border-radius: 7px;
+      line-height: 1.45;
     }
     .chips {
       display: flex;
@@ -484,9 +489,9 @@
         <div class="stage-body">
           <div class="dropzone" id="dropzone">
             <input type="file" id="fileInput" accept="video/*" hidden />
-            <p class="eyebrow">100% LOCAL RENDERING · ANY ASPECT RATIO · AI COPILOT</p>
+            <p class="eyebrow">100% LOCAL RENDERING · STORY STITCHING · SILENCE CUT · DUB AUDIO</p>
             <h1>Drop a video to edit <em>in your browser.</em></h1>
-            <p class="sub">Export in 9:16, 16:9, 1:1, 4:5, or ask the AI Copilot for any custom ratio. Preview edits instantly before downloading.</p>
+            <p class="sub">Cut silent gaps, rearrange clips into a story arc, attach a voiceover/dub audio track, and export in 9:16, 16:9, or any custom ratio.</p>
             <button class="btn btn--primary" id="pickBtn" type="button">Choose Video File</button>
           </div>
 
@@ -511,10 +516,10 @@
               <span style="font-size:12px;color:var(--dim)">Ratio:</span>
               <div class="ratio-pills" id="ratioPills">
                 <button class="ratio-btn active" type="button" data-ratio="original">Original</button>
-                <button class="ratio-btn" type="button" data-ratio="9:16">9:16 Reels</button>
-                <button class="ratio-btn" type="button" data-ratio="16:9">16:9 YouTube</button>
-                <button class="ratio-btn" type="button" data-ratio="1:1">1:1 Square</button>
-                <button class="ratio-btn" type="button" data-ratio="4:5">4:5 Feed</button>
+                <button class="ratio-btn" type="button" data-ratio="9:16">9:16</button>
+                <button class="ratio-btn" type="button" data-ratio="16:9">16:9</button>
+                <button class="ratio-btn" type="button" data-ratio="1:1">1:1</button>
+                <button class="ratio-btn" type="button" data-ratio="4:5">4:5</button>
               </div>
               <div class="time-pill">
                 <span>Fit</span>
@@ -523,6 +528,12 @@
                   <option value="pad">Fit (Bars)</option>
                 </select>
               </div>
+            </div>
+
+            <div class="trim-group">
+              <input type="file" id="dubInput" accept="audio/*" hidden />
+              <button class="btn" id="pickDubBtn" type="button">Dub / Voice Audio</button>
+              <button class="btn" id="applyDubBtn" type="button" hidden>Replace Audio &amp; Preview</button>
             </div>
           </div>
 
@@ -542,7 +553,7 @@
             </div>
 
             <div class="trim-group">
-              <button class="btn" id="transcribeBtn" type="button">Transcribe for AI</button>
+              <button class="btn" id="transcribeBtn" type="button">Transcribe</button>
               <button class="btn" id="useEditedAsBaseBtn" type="button" hidden title="Chain another edit on top of the edited video">Keep Edited as Base</button>
             </div>
           </div>
@@ -551,7 +562,7 @@
 
       <details class="drawer" id="transcriptDrawer" hidden>
         <summary>
-          <span>Transcript (shared with AI Copilot)</span>
+          <span>Transcript &amp; Timestamps (shared with AI Copilot)</span>
           <span id="transcriptBadge" style="font-family:var(--font-mono);font-size:11px;color:var(--mint)">Ready</span>
         </summary>
         <div class="drawer-body" id="transcriptBox"></div>
@@ -570,24 +581,24 @@
       <div class="chat-head">
         <div>
           <h2>AI Edit Copilot</h2>
-          <span style="font-size:12px;color:var(--dim)">Discuss edits · any aspect ratio</span>
+          <span style="font-size:12px;color:var(--dim)">Story cuts · silence removal · voiceover</span>
         </div>
         <span class="badge">Llama 3.3 70B</span>
       </div>
 
       <div class="chat-messages" id="chatMessages">
-        <div class="msg msg--ai">Upload a video on the left, pick a ratio (9:16, 16:9, 1:1, 4:5), or ask me for any custom ratio like 21:9 cinema or 4:3 classic. Every edit previews right in the player before you download.</div>
+        <div class="msg msg--ai">Tell me what you want to build—I can cut out silent/dead-air stretches, rearrange clips into a story arc, write a voiceover/dubbing script, and export in 9:16, 16:9, or any ratio.</div>
       </div>
 
       <div class="chips" id="promptChips">
-        <button class="chip" type="button" data-prompt="Convert this video to 9:16 vertical for Reels/Shorts with center crop.">Convert to 9:16</button>
-        <button class="chip" type="button" data-prompt="Convert this video to 16:9 widescreen without cropping (fit with black bars).">16:9 No-Crop</button>
-        <button class="chip" type="button" data-prompt="Find the best 15-second hook from the transcript and export it in 9:16.">Best 15s (9:16)</button>
-        <button class="chip" type="button" data-prompt="Speed up the video to 1.25x.">Speed 1.25x</button>
+        <button class="chip" type="button" data-prompt="Cut out silent or dead-air parts and stitch the speaking parts smoothly.">Cut silences</button>
+        <button class="chip" type="button" data-prompt="Rearrange the best moments into a clear story arc (Hook -> Context -> Key Point -> Takeaway) and export.">Build story arc</button>
+        <button class="chip" type="button" data-prompt="Write a synced voiceover/dubbing script with timestamps based on this video's content.">Voiceover script</button>
+        <button class="chip" type="button" data-prompt="Convert to 9:16 vertical for Shorts/Reels.">9:16 Vertical</button>
       </div>
 
       <form class="chat-form" id="chatForm">
-        <input class="chat-input" id="chatInput" type="text" placeholder="Ask for 9:16, 16:9, 21:9, cuts, speed, or ideas..." autocomplete="off" />
+        <input class="chat-input" id="chatInput" type="text" placeholder="Ask to cut silences, build a story, dub script, or change ratio..." autocomplete="off" />
         <button class="btn btn--amber" id="sendChatBtn" type="submit">Send</button>
       </form>
     </aside>
@@ -603,6 +614,7 @@
 
     let baseFile = null;
     let baseUrl = null;
+    let dubFile = null;
     let editedBlob = null;
     let editedUrl = null;
     let editedFilename = 'vidhak-edited.mp4';
@@ -623,6 +635,7 @@
     const $ = (id) => document.getElementById(id);
     const videoPlayer = $('videoPlayer');
     const fileInput = $('fileInput');
+    const dubInput = $('dubInput');
     const dropzone = $('dropzone');
     const busyOverlay = $('busyOverlay');
     const busyTitle = $('busyTitle');
@@ -640,7 +653,7 @@
 
     function log(msg) {
       const box = $('logBox');
-      box.textContent = (msg + '\n' + (box.textContent || '')).slice(0, 2000);
+      box.textContent = (msg + '\n' + (box.textContent || '')).slice(0, 2200);
     }
 
     function buildRatioFilter(ratio, fitMode = 'crop') {
@@ -664,6 +677,7 @@
       }
       $('trimBtn').disabled = busy;
       $('transcribeBtn').disabled = busy;
+      $('applyDubBtn').disabled = busy;
       sendChatBtn.disabled = busy;
     }
 
@@ -739,6 +753,19 @@
       log(`Loaded ${file.name} (${(file.size / 1048576).toFixed(2)} MB)`);
     }
 
+    function presentEditedVideo(blob, filename, summaryLog) {
+      if (editedUrl) URL.revokeObjectURL(editedUrl);
+      editedBlob = blob;
+      editedUrl = URL.createObjectURL(blob);
+      editedFilename = filename || 'vidhak-edited.mp4';
+      tabEdited.disabled = false;
+      downloadBtn.hidden = false;
+      useEditedAsBaseBtn.hidden = false;
+      showTab('edited');
+      videoPlayer.play().catch(() => {});
+      log(summaryLog);
+    }
+
     videoPlayer.addEventListener('loadedmetadata', () => {
       codecBanner.hidden = true;
       const dur = Number.isFinite(videoPlayer.duration) ? videoPlayer.duration : 0;
@@ -753,12 +780,86 @@
     videoPlayer.addEventListener('error', () => {
       if (baseFile && activeTab === 'original') {
         codecBanner.hidden = false;
-        log('Browser could not decode original codec natively — offered local H.264 conversion.');
       }
     });
 
+    async function runStoryClips(action) {
+      const clips = Array.isArray(action.clips) ? action.clips.filter((c) => Number(c.end) > Number(c.start)) : [];
+      if (clips.length === 0) throw new Error('No valid story clips were returned.');
+      const inName = `input.${getExt(baseFile.name)}`;
+      const ratio = action.aspectRatio || selectedRatio;
+      const fit = action.fitMode || $('fitMode').value;
+      const vf = buildRatioFilter(ratio, fit);
+      const partNames = [];
+
+      setBusy(true, `Stitching ${clips.length} story clips...`, 'Rendering each clip for smooth cuts...', 10);
+      try {
+        await ensureFFmpeg();
+        await safeDelete(inName);
+        await ffmpeg.writeFile(inName, await fetchFile(baseFile));
+
+        for (let i = 0; i < clips.length; i++) {
+          const c = clips[i];
+          const s = Math.max(0, Number(c.start) || 0);
+          const e = Math.max(s + 0.2, Number(c.end) || (s + 3));
+          const part = `part_${i}.mp4`;
+          partNames.push(part);
+          await safeDelete(part);
+          busySub.textContent = `Clip ${i + 1}/${clips.length}: ${c.note || `${s.toFixed(1)}s–${e.toFixed(1)}s`}`;
+          progressFill.style.width = `${12 + Math.round(((i + 0.5) / clips.length) * 68)}%`;
+
+          const partArgs = ['-ss', String(s), '-to', String(e), '-i', inName];
+          if (vf) partArgs.push('-vf', vf);
+          partArgs.push(
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+            '-pix_fmt', 'yuv420p', '-r', '30',
+            '-c:a', 'aac', '-ar', '44100', '-ac', '2',
+            '-movflags', '+faststart', part
+          );
+          const code = await ffmpeg.exec(partArgs);
+          if (code !== 0) throw new Error(`Failed rendering clip ${i + 1}`);
+        }
+
+        const concatList = partNames.map((p) => `file '${p}'`).join('\n');
+        await ffmpeg.writeFile('list.txt', new TextEncoder().encode(concatList));
+        await safeDelete('story.mp4');
+        busySub.textContent = 'Joining clips into final story video...';
+        progressFill.style.width = '88%';
+
+        const concatCode = await ffmpeg.exec([
+          '-f', 'concat', '-safe', '0', '-i', 'list.txt',
+          '-c', 'copy', '-movflags', '+faststart', 'story.mp4'
+        ]);
+        if (concatCode !== 0) throw new Error('Failed joining story clips');
+
+        const outData = await ffmpeg.readFile('story.mp4');
+        presentEditedVideo(
+          new Blob([outData], { type: 'video/mp4' }),
+          action.outputName || 'vidhak-story.mp4',
+          `Story rendered (${clips.length} clips) — playing in Edited Preview.`
+        );
+      } finally {
+        await safeDelete(inName);
+        await safeDelete('list.txt');
+        await safeDelete('story.mp4');
+        for (const p of partNames) await safeDelete(p);
+        setBusy(false);
+      }
+    }
+
     async function runVideoEdit(action, labelText) {
       if (!baseFile || isBusy) return;
+      if (action.type === 'story') {
+        try {
+          await runStoryClips(action);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          log(`Story error: ${msg}`);
+          appendMessage('ai', `Story edit failed: ${msg}. Your original video is still loaded.`);
+        }
+        return;
+      }
+
       const inName = `input.${getExt(baseFile.name)}`;
       const outName = (action.outputName && action.outputName.endsWith('.mp3')) ? 'output.mp3' : 'output.mp4';
 
@@ -782,13 +883,8 @@
           const vf = buildRatioFilter(ratio, fit);
           if (vf) args.push('-vf', vf);
           args.push(
-            '-c:v', 'libx264',
-            '-preset', 'ultrafast',
-            '-crf', '23',
-            '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac',
-            '-movflags', '+faststart',
-            outName
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+            '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', outName
           );
         } else {
           args = (action.ffmpegArgs || []).map((a) => (a === 'INPUT_FILE' || a === 'input.mp4') ? inName : a);
@@ -813,28 +909,61 @@
           a.click();
           appendMessage('ai', 'Audio extracted and downloaded as MP3.');
         } else {
-          if (editedUrl) URL.revokeObjectURL(editedUrl);
-          editedBlob = blob;
-          editedUrl = URL.createObjectURL(blob);
-          editedFilename = action.outputName || 'vidhak-edited.mp4';
-
-          tabEdited.disabled = false;
-          downloadBtn.hidden = false;
-          useEditedAsBaseBtn.hidden = false;
-          showTab('edited');
-          videoPlayer.play().catch(() => {});
-          log(`Edited video ready (${(blob.size / 1048576).toFixed(2)} MB) — showing in Edited Preview.`);
+          presentEditedVideo(
+            blob,
+            action.outputName || 'vidhak-edited.mp4',
+            `Edited video ready (${(blob.size / 1048576).toFixed(2)} MB) — showing in Edited Preview.`
+          );
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`Error: ${msg}`);
-        appendMessage('ai', `Edit failed: ${msg}. Your original video is still loaded—no need to re-upload.`);
+        appendMessage('ai', `Edit failed: ${msg}. Your original video is still loaded.`);
       } finally {
         await safeDelete(inName);
         await safeDelete(outName);
         setBusy(false);
       }
     }
+
+    // Voiceover / Dubbing audio track replacement
+    $('pickDubBtn').addEventListener('click', () => dubInput.click());
+    dubInput.addEventListener('change', () => {
+      const f = dubInput.files?.[0];
+      if (!f) return;
+      dubFile = f;
+      $('pickDubBtn').textContent = `Dub: ${f.name.slice(0, 14)}`;
+      $('applyDubBtn').hidden = false;
+      log(`Selected dubbing audio: ${f.name}`);
+    });
+
+    $('applyDubBtn').addEventListener('click', async () => {
+      if (!baseFile || !dubFile || isBusy) return;
+      const vIn = `video_in.${getExt(baseFile.name)}`;
+      const aIn = `dub_in.${getExt(dubFile.name)}`;
+      setBusy(true, 'Applying dubbed voice track...', 'Syncing audio with video locally...', 12);
+      try {
+        await ensureFFmpeg();
+        await ffmpeg.writeFile(vIn, await fetchFile(baseFile));
+        await ffmpeg.writeFile(aIn, await fetchFile(dubFile));
+        const code = await ffmpeg.exec([
+          '-i', vIn, '-i', aIn,
+          '-map', '0:v:0', '-map', '1:a:0',
+          '-c:v', 'copy', '-c:a', 'aac', '-shortest',
+          '-movflags', '+faststart', 'dubbed.mp4'
+        ]);
+        if (code !== 0) throw new Error('Audio replacement failed');
+        const outData = await ffmpeg.readFile('dubbed.mp4');
+        presentEditedVideo(new Blob([outData], { type: 'video/mp4' }), 'vidhak-dubbed.mp4', 'Dubbed audio applied — playing in Edited Preview.');
+      } catch (err) {
+        log(`Dub error: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        await safeDelete(vIn);
+        await safeDelete(aIn);
+        await safeDelete('dubbed.mp4');
+        setBusy(false);
+      }
+    });
 
     $('fixCodecBtn').addEventListener('click', async () => {
       if (!baseFile) return;
@@ -851,8 +980,6 @@
         const data = await ffmpeg.readFile('converted.mp4');
         const convertedFile = new File([data], baseFile.name.replace(/\.[^.]+$/, '') + '.mp4', { type: 'video/mp4' });
         setBaseFile(convertedFile, false);
-      } catch (err) {
-        log(`Conversion error: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         await safeDelete(inName);
         await safeDelete('converted.mp4');
@@ -895,17 +1022,14 @@
       const start = Number($('startSec').value);
       const end = Number($('endSec').value);
       const ratioTag = selectedRatio === 'original' ? '' : `-${selectedRatio.replace(':', 'x')}`;
-      const ratioLabel = selectedRatio === 'original' ? '' : ` (${selectedRatio})`;
       runVideoEdit(
         {
-          type: 'trim',
-          start,
-          end,
+          type: 'trim', start, end,
           aspectRatio: selectedRatio,
           fitMode: $('fitMode').value,
           outputName: `vidhak${ratioTag}-${start}-${end}.mp4`,
         },
-        `Rendering ${start}s → ${end}s${ratioLabel}...`
+        `Rendering ${start}s → ${end}s...`
       );
     });
 
@@ -921,7 +1045,7 @@
       if (!editedBlob) return;
       const nextBase = new File([editedBlob], editedFilename, { type: 'video/mp4' });
       setBaseFile(nextBase, false);
-      appendMessage('ai', 'Promoted the edited video as your new base clip. You can now stack more edits on top of it.');
+      appendMessage('ai', 'Promoted the edited video as your new base clip.');
     });
 
     $('transcribeBtn').addEventListener('click', async () => {
@@ -947,7 +1071,7 @@
         $('transcriptBox').textContent = data.text || '(No speech detected)';
         $('transcriptDrawer').hidden = false;
         $('transcriptDrawer').open = true;
-        appendMessage('ai', 'Transcript ready! Ask me to find highlights, convert to 9:16/16:9, or cut specific sentences.');
+        appendMessage('ai', 'Transcript & timestamps loaded! Ask me to cut out silences, rearrange clips into a story, or write a voiceover script.');
       } catch (err) {
         log(`Transcribe error: ${err instanceof Error ? err.message : String(err)}`);
         appendMessage('ai', `Transcription failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -966,6 +1090,16 @@
       if (action && role === 'ai') {
         const bar = document.createElement('div');
         bar.className = 'msg-action';
+
+        if (action.type === 'story' && Array.isArray(action.clips) && action.clips.length > 0) {
+          const list = document.createElement('div');
+          list.className = 'clip-list';
+          list.textContent = action.clips
+            .map((c, idx) => `${idx + 1}. ${Number(c.start).toFixed(1)}s–${Number(c.end).toFixed(1)}s${c.note ? ` (${c.note})` : ''}`)
+            .join('\n');
+          bar.appendChild(list);
+        }
+
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'btn btn--amber';
@@ -1001,7 +1135,7 @@
           transcript: transcriptData ? {
             text: transcriptData.text,
             segments: Array.isArray(transcriptData.segments)
-              ? transcriptData.segments.map((s) => ({ start: s.start, end: s.end, text: s.text }))
+              ? transcriptData.segments.slice(0, 60).map((s) => ({ start: s.start, end: s.end, text: s.text }))
               : [],
           } : null,
         } : { videoLoaded: false };
