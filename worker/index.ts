@@ -153,7 +153,7 @@ ALWAYS respond with a valid JSON object matching this exact schema:
 }
 
 CRITICAL RULES:
-- Whenever the user asks for a voiceover or dubbing script, ALWAYS immediately populate "voiceoverText" with ready-to-speak narration (<= 190 characters, no brackets/timestamps) timed to videoContext.durationSec—even if no transcript or clip description is provided yet (write a crisp, versatile narration draft and invite them to tweak it) so the user gets a true 1-click "Generate AI Voiceover from Script" button right away!
+- Whenever the user asks for a voiceover or dubbing script, ALWAYS immediately populate "voiceoverText" with ready-to-speak narration (<= 190 characters, no brackets/timestamps) AND include that exact script in "reply". Match spoken length to videoContext.durationSec at ~2.2 words/second (e.g., ~15 words for an 8s clip) so the generated voiceover finishes before the video ends—even if no transcript is provided yet, write a crisp draft right away.
 - If videoContext.videoLoaded === false:
   * ALWAYS set "action" to null.
   * For brainstorming, hook advice, or voiceover script requests, give a complete, helpful conversational reply right away (and include "voiceoverText" if it's a voiceover script).
