@@ -2,7 +2,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 0. Same-origin proxy for @ffmpeg/* packages so ES module workers & WASM load cleanly under COOP/COEP
+    // 0. Same-origin proxy for @ffmpeg/* packages with COEP/COOP/CORP headers required for Dedicated Workers
     if (url.pathname.startsWith('/ai-video-editor/vendor/')) {
       const pkgPath = url.pathname.slice('/ai-video-editor/vendor/'.length);
       if (!pkgPath.startsWith('@ffmpeg/')) {
@@ -22,6 +22,8 @@ export default {
           } else if (pkgPath.endsWith('.wasm')) {
             headers.set('Content-Type', 'application/wasm');
           }
+          headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+          headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
           headers.set('Cross-Origin-Resource-Policy', 'same-origin');
           headers.set('Cache-Control', 'public, max-age=31536000, immutable');
           return new Response(upstreamRes.body, { status: 200, headers });
