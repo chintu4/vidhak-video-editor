@@ -506,7 +506,7 @@
       vidhak <em>video</em>
     </a>
     <div class="top-actions">
-      <span class="status-dot" id="engineStatus">Local Engine Ready</span>
+      <span class="status-dot" id="engineStatus">Engine Idle (Loads on edit)</span>
       <button class="btn" id="replaceBtn" type="button" hidden>Replace Video</button>
       <button class="btn btn--mint" id="downloadBtn" type="button" hidden>Download Edited MP4</button>
     </div>
@@ -544,6 +544,10 @@
             <div class="overlay-title" id="busyTitle">Processing video locally...</div>
             <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
             <div class="overlay-sub" id="busySub">Initializing ffmpeg.wasm</div>
+            <div style="display:flex;gap:8px;margin-top:6px">
+              <button class="btn" id="cancelBusyBtn" type="button" style="padding:6px 14px;font-size:12px">Cancel</button>
+              <button class="btn btn--amber" id="retryBusyBtn" type="button" hidden style="padding:6px 14px;font-size:12px">Retry</button>
+            </div>
           </div>
         </div>
 
@@ -650,8 +654,8 @@
   </main>
 
   <script type="module">
-    import { FFmpeg } from 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/dist/esm/index.js';
-    import { fetchFile, toBlobURL } from 'https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.2/dist/esm/index.js';
+    import { FFmpeg } from '/ai-video-editor/vendor/@ffmpeg/ffmpeg@0.12.15/dist/esm/index.js';
+    import { fetchFile } from '/ai-video-editor/vendor/@ffmpeg/util@0.12.2/dist/esm/index.js';
 
     const ffmpeg = new FFmpeg();
     let ffmpegReady = false;
@@ -728,10 +732,61 @@
       sendChatBtn.disabled = busy;
     }
 
+    let activeAbort = null;
+
+    async function fetchWithProgress(url, mime, label, timeoutMs = 25000) {
+      log(`[WASM] Fetching ${url}`);
+      const controller = new AbortController();
+      activeAbort = controller;
+      const timer = setTimeout(() => controller.abort(new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s`)), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${label}`);
+        const total = Number(res.headers.get('content-length')) || 0;
+        if (!res.body) {
+          const buf = await res.arrayBuffer();
+          log(`[WASM] Downloaded ${label} (${(buf.byteLength / 1048576).toFixed(2)} MB)`);
+          return URL.createObjectURL(new Blob([buf], { type: mime }));
+        }
+        const reader = res.body.getReader();
+        const chunks = [];
+        let received = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.byteLength;
+          if (total > 0) {
+            const pct = Math.round((received / total) * 100);
+            progressFill.style.width = `${Math.max(8, Math.min(92, pct))}%`;
+            busySub.textContent = `Downloading ${label}: ${(received / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB (${pct}%)`;
+          } else {
+            busySub.textContent = `Downloading ${label}: ${(received / 1048576).toFixed(1)} MB...`;
+          }
+        }
+        log(`[WASM] Downloaded ${label} (${(received / 1048576).toFixed(2)} MB)`);
+        return URL.createObjectURL(new Blob(chunks, { type: mime }));
+      } finally {
+        clearTimeout(timer);
+        if (activeAbort === controller) activeAbort = null;
+      }
+    }
+
+    $('cancelBusyBtn').addEventListener('click', () => {
+      if (activeAbort) {
+        activeAbort.abort(new Error('Cancelled by user'));
+        activeAbort = null;
+      }
+      log('[UI] Operation cancelled by user.');
+      setBusy(false);
+    });
+
     async function ensureFFmpeg() {
       if (ffmpegReady) return;
-      $('engineStatus').textContent = 'Loading WebAssembly...';
-      busySub.textContent = 'Downloading ffmpeg.wasm (~31 MB, cached by browser)...';
+      $('engineStatus').textContent = 'Loading Engine...';
+      busyTitle.textContent = 'Loading local video engine (one-time)...';
+      busySub.textContent = 'Starting ffmpeg.wasm download...';
+      log('[WASM] Initializing same-origin ffmpeg.wasm engine...');
       ffmpeg.on('log', ({ message }) => log(message));
       ffmpeg.on('progress', ({ progress }) => {
         if (isBusy && typeof progress === 'number' && progress >= 0 && progress <= 1) {
@@ -740,15 +795,25 @@
           busySub.textContent = `Rendering locally... ${pct}%`;
         }
       });
-      const coreBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm';
-      const ffmpegBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/dist/esm';
-      await ffmpeg.load({
-        coreURL: await toBlobURL(`${coreBase}/ffmpeg-core.js`, 'text/javascript'),
-        wasmURL: await toBlobURL(`${coreBase}/ffmpeg-core.wasm`, 'application/wasm'),
-        classWorkerURL: await toBlobURL(`${ffmpegBase}/worker.js`, 'text/javascript'),
-      });
-      ffmpegReady = true;
-      $('engineStatus').textContent = 'Local Engine Ready';
+      const coreBase = '/ai-video-editor/vendor/@ffmpeg/core@0.12.10/dist/esm';
+      try {
+        const coreURL = await fetchWithProgress(`${coreBase}/ffmpeg-core.js`, 'text/javascript', 'ffmpeg-core.js', 20000);
+        const wasmURL = await fetchWithProgress(`${coreBase}/ffmpeg-core.wasm`, 'application/wasm', 'ffmpeg-core.wasm', 35000);
+        busySub.textContent = 'Compiling WebAssembly worker...';
+        progressFill.style.width = '95%';
+        const loadPromise = ffmpeg.load({ coreURL, wasmURL });
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('WebAssembly worker initialization timed out after 15s')), 15000)
+        );
+        await Promise.race([loadPromise, timeoutPromise]);
+        ffmpegReady = true;
+        $('engineStatus').textContent = 'Local Engine Ready';
+        log('[WASM] ffmpeg.wasm ready (same-origin worker).');
+      } catch (err) {
+        $('engineStatus').textContent = 'Engine Load Failed';
+        log(`[ERR] ffmpeg.wasm load failed: ${err instanceof Error ? err.message : String(err)}`);
+        throw err;
+      }
     }
 
     function getExt(name) {
@@ -1299,36 +1364,30 @@
       }
     }
 
-    // One-click 6s H.264 sample clip (2s tone + 2s silent gap + 2s tone) for instant onboarding & QA
+    // One-click static sample clip hosted on Cloudflare Pages (< 1s load, zero WASM required)
     $('sampleBtn').addEventListener('click', async (e) => {
       e.stopPropagation();
       if (isBusy) return;
-      setBusy(true, 'Generating 6s sample clip...', 'Building local H.264 MP4 with a 2s silent gap...', 15);
+      setBusy(true, 'Loading sample clip...', 'Fetching static sample.mp4 from edge CDN...', 30);
       try {
-        await ensureFFmpeg();
-        await safeDelete('sample.mp4');
-        const code = await ffmpeg.exec([
-          '-f', 'lavfi', '-i', 'testsrc=duration=6:size=640x360:rate=24',
-          '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
-          '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono:d=2',
-          '-f', 'lavfi', '-i', 'sine=frequency=523:duration=2',
-          '-filter_complex', '[1:a][2:a][3:a]concat=n=3:v=0:a=1[aout]',
-          '-map', '0:v:0', '-map', '[aout]',
-          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '24',
-          '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
-          '-movflags', '+faststart', 'sample.mp4'
-        ]);
-        if (code !== 0) throw new Error(`Sample clip generation failed (code ${code})`);
-        const data = await ffmpeg.readFile('sample.mp4');
-        const sampleFile = new File([data], 'vidhak-sample-6s.mp4', { type: 'video/mp4' });
+        log('[SAMPLE] GET /ai-video-editor/sample.mp4');
+        const controller = new AbortController();
+        activeAbort = controller;
+        const timer = setTimeout(() => controller.abort(new Error('Sample download timed out')), 15000);
+        const res = await fetch('/ai-video-editor/sample.mp4', { signal: controller.signal });
+        clearTimeout(timer);
+        activeAbort = null;
+        if (!res.ok) throw new Error(`HTTP ${res.status} loading sample.mp4`);
+        const blob = await res.blob();
+        const sampleFile = new File([blob], 'vidhak-sample.mp4', { type: 'video/mp4' });
         setBaseFile(sampleFile, false);
-        appendMessage('ai', 'Loaded 6-second sample clip (with a 2-second silent gap from 2s to 4s). Try trimming, switching to 9:16, or asking me to cut the silence!');
+        log(`[SAMPLE] Loaded vidhak-sample.mp4 (${(blob.size / 1048576).toFixed(2)} MB) instantly.`);
+        appendMessage('ai', 'Sample clip loaded! You can play it right now, test trimming or 9:16 Reels export, transcribe the audio, or ask me for edits.');
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`[ERR] Sample clip failed: ${msg}`);
-        appendMessage('ai', `Could not generate sample clip: ${msg}`);
+        appendMessage('ai', `Could not load sample clip: ${msg}`);
       } finally {
-        await safeDelete('sample.mp4');
         setBusy(false);
       }
     });
