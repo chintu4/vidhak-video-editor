@@ -33,7 +33,7 @@ export default {
       return new Response('Upstream vendor asset unavailable', { status: lastRes ? lastRes.status : 502 });
     }
 
-    // 1. AI transcription proxy (Groq Whisper Large v3 Turbo free tier)
+    // 1. AI transcription proxy (Groq Whisper Large v3 Turbo)
     if (url.pathname === '/ai-video-editor/api/transcribe' && request.method === 'POST') {
       if (!env.GROQ_API_KEY) {
         return Response.json({ error: 'GROQ_API_KEY secret not configured on Worker' }, { status: 500 });
@@ -56,6 +56,61 @@ export default {
       return new Response(upstream.body, {
         status: upstream.status,
         headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    // 1b. AI Text-to-Speech proxy (Groq Canopy Labs Orpheus V1 English)
+    if (url.pathname === '/ai-video-editor/api/tts' && request.method === 'POST') {
+      if (!env.GROQ_API_KEY) {
+        return Response.json({ error: 'GROQ_API_KEY secret not configured on Worker' }, { status: 500 });
+      }
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ error: 'Invalid JSON request body' }, { status: 400 });
+      }
+      const rawText = String(body.text || '').trim();
+      if (!rawText) {
+        return Response.json({ error: 'Voiceover text is required' }, { status: 400 });
+      }
+      const allowedVoices = ['troy', 'austin', 'daniel', 'autumn', 'diana', 'hannah'];
+      const requestedVoice = String(body.voice || 'troy').toLowerCase();
+      const voice = allowedVoices.includes(requestedVoice) ? requestedVoice : 'troy';
+      // Orpheus V1 enforces a 200-character limit per request
+      const input = rawText.slice(0, 195);
+
+      const upstream = await fetch('https://api.groq.com/openai/v1/audio/speech', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.GROQ_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'canopylabs/orpheus-v1-english',
+          voice,
+          input,
+          response_format: 'wav',
+        }),
+      });
+
+      if (!upstream.ok) {
+        const errText = await upstream.text();
+        let errJson = {};
+        try { errJson = JSON.parse(errText); } catch {}
+        return Response.json(
+          { error: errJson.error?.message || errText.slice(0, 240) || `HTTP ${upstream.status}` },
+          { status: upstream.status }
+        );
+      }
+
+      return new Response(upstream.body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/wav',
+          'Cross-Origin-Resource-Policy': 'same-origin',
+          'Cache-Control': 'no-store',
+        },
       });
     }
 
@@ -82,6 +137,7 @@ ${JSON.stringify(videoContext, null, 2)}
 ALWAYS respond with a valid JSON object matching this exact schema:
 {
   "reply": "Clear, helpful response answering the user or explaining your edit plan.",
+  "voiceoverText": null | "Clean spoken narration text (max 190 characters, no timestamps or stage labels) when the user asks for a voiceover/dubbing script.",
   "action": null | {
     "label": "Short button label e.g. Build 4-Clip Story (9:16) or Cut Silent Gaps",
     "type": "trim" | "story" | "ffmpeg",
@@ -97,9 +153,10 @@ ALWAYS respond with a valid JSON object matching this exact schema:
 }
 
 CRITICAL RULES:
+- Whenever the user asks for a voiceover or dubbing script, ALSO populate "voiceoverText" with ready-to-speak narration (<= 190 characters, no brackets/timestamps) so the user can generate the AI voiceover in one click!
 - If videoContext.videoLoaded === false:
   * ALWAYS set "action" to null.
-  * For brainstorming, hook advice, or voiceover script requests, give a complete, helpful conversational reply right away.
+  * For brainstorming, hook advice, or voiceover script requests, give a complete, helpful conversational reply right away (and include "voiceoverText" if it's a voiceover script).
   * For timeline/video edit requests (cut silences, trim, aspect ratio, story stitch), explain clearly that they should upload a video or click "Load Sample Clip" on the left first so you can apply the edit.
 - When a video IS loaded and the user asks to cut silences or rearrange clips into a story, use "type": "story" with ordered "clips" (each >= 0.5s within [0, durationSec]).
 - For a single cut, use "type": "trim" with numeric "start", "end", and "aspectRatio".
@@ -138,11 +195,12 @@ CRITICAL RULES:
             const parsed = JSON.parse(rawContent);
             return Response.json({
               reply: parsed.reply || 'Done.',
+              voiceoverText: parsed.voiceoverText || null,
               action: videoContext.videoLoaded === false ? null : (parsed.action || null),
               model,
             });
           } catch {
-            return Response.json({ reply: rawContent || 'Done.', action: null, model });
+            return Response.json({ reply: rawContent || 'Done.', voiceoverText: null, action: null, model });
           }
         }
 
