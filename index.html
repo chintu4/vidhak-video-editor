@@ -492,6 +492,74 @@
       outline: none;
     }
     .chat-input:focus { border-color: var(--amber); }
+
+    /* Visual Dual-Handle Trim Scrubber */
+    .scrubber-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 6px 2px 2px;
+      user-select: none;
+      touch-action: none;
+    }
+    .scrubber-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--dim);
+    }
+    .scrubber-track {
+      position: relative;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .scrubber-range {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: rgba(240, 180, 90, 0.24);
+      border-top: 2px solid var(--amber);
+      border-bottom: 2px solid var(--amber);
+      pointer-events: none;
+    }
+    .scrubber-playhead {
+      position: absolute;
+      top: -2px;
+      bottom: -2px;
+      width: 2px;
+      background: var(--mint);
+      pointer-events: none;
+      transform: translateX(-1px);
+    }
+    .scrubber-handle {
+      position: absolute;
+      top: 50%;
+      width: 14px;
+      height: 26px;
+      border-radius: 6px;
+      background: var(--amber);
+      border: 2px solid #141821;
+      transform: translate(-50%, -50%);
+      cursor: ew-resize;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      z-index: 3;
+    }
+    .scrubber-handle::after {
+      content: '';
+      position: absolute;
+      inset: 5px 4px;
+      border-left: 1.5px solid rgba(20, 24, 33, 0.7);
+      border-right: 1.5px solid rgba(20, 24, 33, 0.7);
+    }
+    .scrubber-handle:hover, .scrubber-handle:active {
+      background: #ffd085;
+      transform: translate(-50%, -50%) scale(1.08);
+    }
   </style>
 </head>
 <body>
@@ -575,6 +643,19 @@
             </div>
           </div>
 
+                    <div class="scrubber-wrap" id="trimScrubber">
+            <div class="scrubber-head">
+              <span>Timeline Trim</span>
+              <span id="scrubberReadout">0.0s → 0.0s (0.0s selected)</span>
+            </div>
+            <div class="scrubber-track" id="trimTrack">
+              <div class="scrubber-range" id="trimRange"></div>
+              <div class="scrubber-playhead" id="trimPlayhead" style="left:0%"></div>
+              <div class="scrubber-handle" id="handleStart" role="slider" aria-label="Trim start" tabindex="0" style="left:0%"></div>
+              <div class="scrubber-handle" id="handleEnd" role="slider" aria-label="Trim end" tabindex="0" style="left:100%"></div>
+            </div>
+          </div>
+
           <div class="dock-row">
             <div class="trim-group">
               <div class="time-pill">
@@ -633,6 +714,12 @@
             <button class="btn" id="copyTranscriptBtn" type="button" style="padding:5px 10px;font-size:11.5px">Copy Text</button>
             <button class="btn" id="downloadTxtBtn" type="button" style="padding:5px 10px;font-size:11.5px">Download .TXT</button>
             <button class="btn" id="downloadSrtBtn" type="button" style="padding:5px 10px;font-size:11.5px">Download .SRT</button>
+            <select id="captionStyle" aria-label="Caption style" style="background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:11.5px">
+              <option value="reels">Bold Yellow (Reels)</option>
+              <option value="white">Classic White</option>
+              <option value="boxed">Boxed Dark</option>
+            </select>
+            <button class="btn btn--amber" id="burnCaptionsBtn" type="button" style="padding:5px 11px;font-size:11.5px">Burn Captions</button>
           </div>
         </div>
         <div class="drawer-body" id="transcriptBox" style="margin-top:0;padding-top:10px;max-height:190px;background:var(--bg);padding:10px 12px;border-radius:10px"></div>
@@ -1107,6 +1194,77 @@
       log(summaryLog);
     }
 
+    function syncScrubberUI() {
+      const dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : 0;
+      if (!dur) return;
+      let s = Math.max(0, Math.min(dur, parseFloat($('startSec').value) || 0));
+      let e = Math.max(s + 0.1, Math.min(dur, parseFloat($('endSec').value) || dur));
+      const pStart = (s / dur) * 100;
+      const pEnd = (e / dur) * 100;
+      $('handleStart').style.left = `${pStart}%`;
+      $('handleEnd').style.left = `${pEnd}%`;
+      $('trimRange').style.left = `${pStart}%`;
+      $('trimRange').style.width = `${Math.max(0, pEnd - pStart)}%`;
+      $('scrubberReadout').textContent = `${s.toFixed(1)}s → ${e.toFixed(1)}s (${Math.max(0, e - s).toFixed(1)}s selected)`;
+    }
+
+    function bindScrubberHandle(handleEl, which) {
+      handleEl.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : 0;
+        if (!dur) return;
+        handleEl.setPointerCapture(ev.pointerId);
+        const onMove = (moveEv) => {
+          const rect = $('trimTrack').getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (moveEv.clientX - rect.left) / rect.width));
+          const t = ratio * dur;
+          const curStart = parseFloat($('startSec').value) || 0;
+          const curEnd = parseFloat($('endSec').value) || dur;
+          if (which === 'start') {
+            const clamped = Math.max(0, Math.min(curEnd - 0.2, t));
+            $('startSec').value = clamped.toFixed(1);
+            videoPlayer.currentTime = clamped;
+          } else {
+            const clamped = Math.min(dur, Math.max(curStart + 0.2, t));
+            $('endSec').value = clamped.toFixed(1);
+            videoPlayer.currentTime = clamped;
+          }
+          syncScrubberUI();
+        };
+        const onUp = () => {
+          handleEl.removeEventListener('pointermove', onMove);
+          handleEl.removeEventListener('pointerup', onUp);
+          handleEl.removeEventListener('pointercancel', onUp);
+        };
+        handleEl.addEventListener('pointermove', onMove);
+        handleEl.addEventListener('pointerup', onUp);
+        handleEl.addEventListener('pointercancel', onUp);
+      });
+    }
+    bindScrubberHandle($('handleStart'), 'start');
+    bindScrubberHandle($('handleEnd'), 'end');
+
+    $('trimTrack').addEventListener('pointerdown', (ev) => {
+      if (ev.target === $('handleStart') || ev.target === $('handleEnd')) return;
+      const dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : 0;
+      if (!dur) return;
+      const rect = $('trimTrack').getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      videoPlayer.currentTime = ratio * dur;
+      $('trimPlayhead').style.left = `${ratio * 100}%`;
+    });
+
+    $('startSec').addEventListener('input', syncScrubberUI);
+    $('endSec').addEventListener('input', syncScrubberUI);
+
+    videoPlayer.addEventListener('timeupdate', () => {
+      const dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : 0;
+      if (!dur) return;
+      const pct = Math.max(0, Math.min(100, (videoPlayer.currentTime / dur) * 100));
+      $('trimPlayhead').style.left = `${pct}%`;
+    });
+
     videoPlayer.addEventListener('loadedmetadata', () => {
       codecBanner.hidden = true;
       const dur = Number.isFinite(videoPlayer.duration) ? videoPlayer.duration : 0;
@@ -1116,6 +1274,7 @@
         $('startSec').value = '0';
         $('endSec').value = dur.toFixed(1);
       }
+      syncScrubberUI();
     });
 
     videoPlayer.addEventListener('error', async () => {
@@ -1652,7 +1811,7 @@
         const sampleFile = new File([blob], 'vidhak-sample.mp4', { type: 'video/mp4' });
         setBaseFile(sampleFile, false);
         log(`[SAMPLE] Loaded vidhak-sample.mp4 (${(blob.size / 1048576).toFixed(2)} MB) instantly.`);
-        appendMessage('ai', 'Sample clip loaded! You can play it right now, test trimming or 9:16 Reels export, transcribe the audio, or ask me for edits.');
+        appendMessage('ai', 'Spoken sample clip loaded (14.7s with a 2-second silent pause at 5.2s–7.2s). Try dragging the trim handles, clicking Transcribe → Burn Captions, or asking me to Cut silences!');
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`[ERR] Sample clip failed: ${msg}`);
@@ -1740,6 +1899,100 @@
     $('chatForm').addEventListener('submit', (e) => { e.preventDefault(); sendChat(chatInput.value); });
     $('promptChips').querySelectorAll('.chip').forEach((chip) => {
       chip.addEventListener('click', () => sendChat(chip.getAttribute('data-prompt') || ''));
+    });
+
+    function wrapCaptionText(text, maxChars = 28) {
+      const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+      const lines = [];
+      let line = '';
+      for (const w of words) {
+        if ((line + ' ' + w).trim().length > maxChars && line) {
+          lines.push(line);
+          line = w;
+        } else {
+          line = (line + ' ' + w).trim();
+        }
+      }
+      if (line) lines.push(line);
+      return lines.join('\n');
+    }
+
+    function buildWrappedSrt() {
+      const segs = Array.isArray(transcriptData?.segments) ? transcriptData.segments : [];
+      if (segs.length > 0) {
+        return segs.map((s, idx) =>
+          `${idx + 1}\n${formatSrtTime(s.start)} --> ${formatSrtTime(s.end)}\n${wrapCaptionText(s.text, 28)}\n`
+        ).join('\n');
+      }
+      const txt = (transcriptData?.text || '').trim();
+      const dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : 10;
+      return txt ? `1\n00:00:00,000 --> ${formatSrtTime(dur)}\n${wrapCaptionText(txt, 28)}\n` : '';
+    }
+
+    let cachedFontBytes = null;
+
+    $('burnCaptionsBtn').addEventListener('click', async () => {
+      if (!baseFile || !transcriptData || isBusy) return;
+      const srt = buildWrappedSrt();
+      if (!srt) {
+        appendMessage('ai', 'Transcript is empty — transcribe a clip with speech first.');
+        return;
+      }
+      const styleKey = $('captionStyle').value || 'reels';
+      const styleMap = {
+        reels: "FontName=DejaVu Sans,FontSize=20,Bold=1,PrimaryColour=&H0000EAFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=26",
+        white: "FontName=DejaVu Sans,FontSize=19,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=24",
+        boxed: "FontName=DejaVu Sans,FontSize=18,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BackColour=&H99000000,BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginV=24",
+      };
+      const forceStyle = styleMap[styleKey] || styleMap.reels;
+      const sourceFile = (activeTab === 'edited' && editedBlob)
+        ? new File([editedBlob], editedFilename || 'edited.mp4', { type: 'video/mp4' })
+        : baseFile;
+      const inName = `cap_in.${getExt(sourceFile.name)}`;
+
+      setBusy(true, 'Burning styled captions...', 'Loading font & rendering subtitles locally...', 15);
+      try {
+        await ensureFFmpeg();
+        if (!cachedFontBytes) {
+          log('[CAPTIONS] GET /ai-video-editor/font.ttf');
+          const fontRes = await fetch('/ai-video-editor/font.ttf');
+          if (!fontRes.ok) throw new Error(`HTTP ${fontRes.status} loading font.ttf`);
+          cachedFontBytes = new Uint8Array(await fontRes.arrayBuffer());
+          log(`[CAPTIONS] Loaded DejaVuSans-Bold.ttf (${(cachedFontBytes.byteLength / 1024).toFixed(0)} KB)`);
+        }
+        await safeDelete(inName);
+        await safeDelete('captions.srt');
+        await safeDelete('captioned.mp4');
+        await ffmpeg.writeFile('DejaVuSans-Bold.ttf', new Uint8Array(cachedFontBytes));
+        await ffmpeg.writeFile('captions.srt', new TextEncoder().encode(srt));
+        await ffmpeg.writeFile(inName, await fetchFile(sourceFile));
+
+        const vf = `subtitles=captions.srt:fontsdir=.:force_style='${forceStyle}'`;
+        log(`[CAPTIONS] Running FFmpeg libass burn-in (${styleKey})`);
+        const code = await ffmpeg.exec([
+          '-i', inName,
+          '-vf', vf,
+          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+          '-pix_fmt', 'yuv420p', '-c:a', 'copy',
+          '-movflags', '+faststart', 'captioned.mp4'
+        ]);
+        if (code !== 0) throw new Error(`Caption burn-in exited with code ${code}`);
+        const outData = await ffmpeg.readFile('captioned.mp4');
+        presentEditedVideo(
+          new Blob([outData], { type: 'video/mp4' }),
+          'vidhak-captioned.mp4',
+          `Burned-in captions ready (${(outData.byteLength / 1048576).toFixed(2)} MB) — playing in Edited Preview.`
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        log(`[ERR] Burn captions failed: ${msg}`);
+        appendMessage('ai', `Could not burn captions: ${msg}`);
+      } finally {
+        await safeDelete(inName);
+        await safeDelete('captions.srt');
+        await safeDelete('captioned.mp4');
+        setBusy(false);
+      }
     });
   </script>
 </body>
