@@ -591,13 +591,21 @@
         </div>
       </div>
 
-      <details class="drawer" id="transcriptDrawer" hidden>
-        <summary>
-          <span>Transcript &amp; Timestamps</span>
-          <span id="transcriptBadge" style="font-family:var(--font-mono);font-size:11px;color:var(--mint)">Ready</span>
-        </summary>
-        <div class="drawer-body" id="transcriptBox"></div>
-      </details>
+      <div class="card" id="transcriptCard" hidden style="padding:14px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <div>
+            <strong style="font-size:13.5px">Video Audio → Text Transcript</strong>
+            <span id="transcriptStats" style="font-family:var(--font-mono);font-size:11px;color:var(--mint);margin-left:8px"></span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <button class="btn" id="toggleTimestampsBtn" type="button" style="padding:5px 10px;font-size:11.5px">Timestamps: Off</button>
+            <button class="btn" id="copyTranscriptBtn" type="button" style="padding:5px 10px;font-size:11.5px">Copy Text</button>
+            <button class="btn" id="downloadTxtBtn" type="button" style="padding:5px 10px;font-size:11.5px">Download .TXT</button>
+            <button class="btn" id="downloadSrtBtn" type="button" style="padding:5px 10px;font-size:11.5px">Download .SRT</button>
+          </div>
+        </div>
+        <div class="drawer-body" id="transcriptBox" style="margin-top:0;padding-top:10px;max-height:190px;background:var(--bg);padding:10px 12px;border-radius:10px"></div>
+      </div>
 
       <details class="drawer">
         <summary>
@@ -1136,10 +1144,9 @@
         if (!res.ok) throw new Error(data.error?.message || data.error || 'Transcription failed');
 
         transcriptData = data;
-        $('transcriptBox').textContent = data.text || '(No speech detected)';
-        $('transcriptDrawer').hidden = false;
-        $('transcriptDrawer').open = true;
-        appendMessage('ai', 'Transcript & timestamps loaded! Ask me to cut out silences, rearrange clips into a story, or write a voiceover script.');
+        renderTranscriptView();
+        $('transcriptCard').hidden = false;
+        appendMessage('ai', 'Audio converted to text! You can copy it, download .TXT or .SRT subtitles, or ask me to cut silences / build a story from the spoken lines.');
       } catch (err) {
         log(`Transcribe error: ${err instanceof Error ? err.message : String(err)}`);
         appendMessage('ai', `Transcription failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -1226,6 +1233,81 @@
         sendChatBtn.disabled = false;
       }
     }
+
+    
+    let showTimestamps = false;
+
+    function formatSrtTime(sec) {
+      const totalMs = Math.max(0, Math.round((Number(sec) || 0) * 1000));
+      const h = String(Math.floor(totalMs / 3600000)).padStart(2, '0');
+      const m = String(Math.floor((totalMs % 3600000) / 60000)).padStart(2, '0');
+      const s = String(Math.floor((totalMs % 60000) / 1000)).padStart(2, '0');
+      const ms = String(totalMs % 1000).padStart(3, '0');
+      return `${h}:${m}:${s},${ms}`;
+    }
+
+    function getFormattedTranscript() {
+      if (!transcriptData) return '';
+      const segs = Array.isArray(transcriptData.segments) ? transcriptData.segments : [];
+      if (showTimestamps && segs.length > 0) {
+        return segs.map((s) => `[${Number(s.start || 0).toFixed(1)}s - ${Number(s.end || 0).toFixed(1)}s] ${(s.text || '').trim()}`).join('\n');
+      }
+      return (transcriptData.text || '').trim() || '(No speech detected)';
+    }
+
+    function buildSrtContent() {
+      const segs = Array.isArray(transcriptData?.segments) ? transcriptData.segments : [];
+      if (segs.length > 0) {
+        return segs.map((s, idx) => `${idx + 1}\n${formatSrtTime(s.start)} --> ${formatSrtTime(s.end)}\n${(s.text || '').trim()}\n`).join('\n');
+      }
+      const txt = (transcriptData?.text || '').trim();
+      return txt ? `1\n00:00:00,000 --> 00:01:00,000\n${txt}\n` : '';
+    }
+
+    function renderTranscriptView() {
+      if (!transcriptData) return;
+      $('transcriptBox').textContent = getFormattedTranscript();
+      const words = (transcriptData.text || '').trim().split(/\s+/).filter(Boolean).length;
+      $('transcriptStats').textContent = `${words} words`;
+    }
+
+    $('toggleTimestampsBtn').addEventListener('click', () => {
+      showTimestamps = !showTimestamps;
+      $('toggleTimestampsBtn').textContent = `Timestamps: ${showTimestamps ? 'On' : 'Off'}`;
+      renderTranscriptView();
+    });
+
+    $('copyTranscriptBtn').addEventListener('click', async () => {
+      const txt = getFormattedTranscript();
+      if (!txt) return;
+      try {
+        await navigator.clipboard.writeText(txt);
+        $('copyTranscriptBtn').textContent = 'Copied!';
+        setTimeout(() => { $('copyTranscriptBtn').textContent = 'Copy Text'; }, 1500);
+      } catch {
+        log('Clipboard copy failed.');
+      }
+    });
+
+    $('downloadTxtBtn').addEventListener('click', () => {
+      const txt = getFormattedTranscript();
+      if (!txt) return;
+      const url = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = (baseFile?.name || 'video').replace(/\.[^.]+$/, '') + '.txt';
+      a.click();
+    });
+
+    $('downloadSrtBtn').addEventListener('click', () => {
+      const srt = buildSrtContent();
+      if (!srt) return;
+      const url = URL.createObjectURL(new Blob([srt], { type: 'text/plain;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = (baseFile?.name || 'video').replace(/\.[^.]+$/, '') + '.srt';
+      a.click();
+    });
 
     $('chatForm').addEventListener('submit', (e) => { e.preventDefault(); sendChat(chatInput.value); });
     $('promptChips').querySelectorAll('.chip').forEach((chip) => {
