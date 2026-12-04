@@ -974,8 +974,49 @@
           $('startSec').value = String(start);
           $('endSec').value = String(end);
 
-          args = ['-ss', String(start), '-to', String(end), '-i', inName];
           const vf = buildRatioFilter(ratio, fit);
+          const canStreamCopy = !vf && (!ratio || ratio === 'original') && getExt(baseFile.name) === 'mp4';
+
+          if (canStreamCopy) {
+            const copyArgs = [
+              '-ss', String(start), '-to', String(end), '-i', inName,
+              '-c', 'copy', '-movflags', '+faststart', outName
+            ];
+            log(`Fast stream-copy trim: ffmpeg ${copyArgs.join(' ')}`);
+            const copyCode = await ffmpeg.exec(copyArgs);
+            if (copyCode === 0) {
+              const copyData = await ffmpeg.readFile(outName);
+              if (copyData && copyData.length >= 100) {
+                const copyBlob = new Blob([copyData], { type: 'video/mp4' });
+                const playable = await new Promise((resolve) => {
+                  const probe = document.createElement('video');
+                  const probeUrl = URL.createObjectURL(copyBlob);
+                  probe.preload = 'metadata';
+                  const done = (ok) => {
+                    URL.revokeObjectURL(probeUrl);
+                    resolve(ok);
+                  };
+                  probe.onloadedmetadata = () => done(probe.duration > 0 && probe.videoWidth > 0);
+                  probe.onerror = () => done(false);
+                  probe.src = probeUrl;
+                });
+                if (playable) {
+                  presentEditedVideo(
+                    copyBlob,
+                    action.outputName || `vidhak-cut-${start}-${end}.mp4`,
+                    `Fast stream-copy trim complete (${(copyBlob.size / 1048576).toFixed(2)} MB) — zero re-encode.`
+                  );
+                  return;
+                }
+                log('Stream-copy cut had non-keyframe/codec boundary — falling back to H.264 re-encode...');
+                await safeDelete(outName);
+              }
+            } else {
+              await safeDelete(outName);
+            }
+          }
+
+          args = ['-ss', String(start), '-to', String(end), '-i', inName];
           if (vf) args.push('-vf', vf);
           args.push(
             '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
