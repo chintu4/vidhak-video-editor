@@ -570,8 +570,8 @@
 
             <div class="trim-group">
               <input type="file" id="dubInput" accept="audio/*" hidden />
-              <button class="btn" id="pickDubBtn" type="button">Dub / Voice Audio</button>
-              <button class="btn" id="applyDubBtn" type="button" hidden>Replace Audio &amp; Preview</button>
+              <button class="btn" id="toggleDubDrawerBtn" type="button">AI Voice &amp; Dub</button>
+              <button class="btn btn--amber" id="applyDubBtn" type="button" hidden>Apply Voice to Video</button>
             </div>
           </div>
 
@@ -594,6 +594,30 @@
               <button class="btn" id="transcribeBtn" type="button">Transcribe</button>
               <button class="btn" id="useEditedAsBaseBtn" type="button" hidden title="Chain another edit on top of the edited video">Keep Edited as Base</button>
             </div>
+          </div>
+
+          <div id="dubPanel" hidden style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <strong style="font-size:12.5px;color:var(--amber)">AI Voiceover &amp; Audio Dubbing</strong>
+              <span id="dubStatusLabel" style="font-family:var(--font-mono);font-size:11px;color:var(--dim)">Generate AI voice or upload audio</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <input type="text" id="ttsTextInput" maxlength="195" placeholder="Type voiceover narration (up to 195 chars)..." class="chat-input" style="flex:1;min-width:200px;padding:7px 12px;font-size:12.5px" />
+              <div class="time-pill">
+                <span>Voice</span>
+                <select id="ttsVoiceSelect" aria-label="AI Voice">
+                  <option value="troy">Troy (Male)</option>
+                  <option value="austin">Austin (Male)</option>
+                  <option value="daniel">Daniel (Male)</option>
+                  <option value="autumn">Autumn (Female)</option>
+                  <option value="diana">Diana (Female)</option>
+                  <option value="hannah">Hannah (Female)</option>
+                </select>
+              </div>
+              <button class="btn btn--primary" id="generateTtsBtn" type="button">Generate AI Voice</button>
+              <button class="btn" id="pickDubBtn" type="button">Upload Audio</button>
+            </div>
+            <audio id="dubAudioPreview" controls hidden style="width:100%;height:34px"></audio>
           </div>
         </div>
       </div>
@@ -1136,6 +1160,7 @@
           const partArgs = ['-ss', String(s), '-to', String(e), '-i', inName];
           if (vf) partArgs.push('-vf', vf);
           partArgs.push(
+            '-af', 'aresample=async=1:first_pts=0',
             '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
             '-pix_fmt', 'yuv420p', '-r', '30',
             '-c:a', 'aac', '-ar', '44100', '-ac', '2',
@@ -1292,36 +1317,96 @@
       }
     }
 
+    const dubPanel = $('dubPanel');
+    const dubAudioPreview = $('dubAudioPreview');
+    let dubPreviewUrl = null;
+
+    function setActiveDubAudio(fileOrBlob, labelText) {
+      dubFile = fileOrBlob instanceof File
+        ? fileOrBlob
+        : new File([fileOrBlob], 'ai-voiceover.wav', { type: fileOrBlob.type || 'audio/wav' });
+      if (dubPreviewUrl) URL.revokeObjectURL(dubPreviewUrl);
+      dubPreviewUrl = URL.createObjectURL(dubFile);
+      dubAudioPreview.src = dubPreviewUrl;
+      dubAudioPreview.hidden = false;
+      dubPanel.hidden = false;
+      $('dubStatusLabel').textContent = labelText;
+      $('applyDubBtn').hidden = false;
+    }
+
+    $('toggleDubDrawerBtn').addEventListener('click', () => {
+      dubPanel.hidden = !dubPanel.hidden;
+    });
+
+    $('generateTtsBtn').addEventListener('click', async () => {
+      const text = ($('ttsTextInput').value || '').trim();
+      const voice = $('ttsVoiceSelect').value || 'troy';
+      if (!text) {
+        $('dubStatusLabel').textContent = 'Enter narration text first';
+        $('ttsTextInput').focus();
+        return;
+      }
+      $('generateTtsBtn').disabled = true;
+      $('dubStatusLabel').textContent = `Generating ${voice} voice...`;
+      log(`[TTS] POST /ai-video-editor/api/tts (voice=${voice}, ${text.length} chars)`);
+      try {
+        const res = await fetch('/ai-video-editor/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, voice }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          const errMsg = errData.error || `HTTP ${res.status}`;
+          log(`[ERR] POST /ai-video-editor/api/tts -> HTTP ${res.status}: ${errMsg}`);
+          $('dubStatusLabel').textContent = `TTS error: ${errMsg}`;
+          return;
+        }
+        const wavBlob = await res.blob();
+        log(`[TTS] HTTP 200 OK (${(wavBlob.size / 1024).toFixed(0)} KB WAV)`);
+        setActiveDubAudio(wavBlob, `AI Voice ready (${voice}, ${(wavBlob.size / 1024).toFixed(0)} KB)`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        log(`[ERR] TTS request failed: ${msg}`);
+        $('dubStatusLabel').textContent = `TTS failed: ${msg}`;
+      } finally {
+        $('generateTtsBtn').disabled = false;
+      }
+    });
+
     $('pickDubBtn').addEventListener('click', () => dubInput.click());
     dubInput.addEventListener('change', () => {
       const f = dubInput.files?.[0];
       if (!f) return;
-      dubFile = f;
-      $('pickDubBtn').textContent = `Dub: ${f.name.slice(0, 12)}`;
-      $('applyDubBtn').hidden = false;
-      log(`Selected dubbing audio: ${f.name}`);
+      setActiveDubAudio(f, `Uploaded: ${f.name}`);
+      log(`[DUB] Selected audio file: ${f.name}`);
     });
 
     $('applyDubBtn').addEventListener('click', async () => {
       if (!baseFile || !dubFile || isBusy) return;
       const vIn = `video_in.${getExt(baseFile.name)}`;
       const aIn = `dub_in.${getExt(dubFile.name)}`;
-      setBusy(true, 'Applying dubbed voice track...', 'Syncing audio with video locally...', 12);
+      setBusy(true, 'Applying voiceover track...', 'Muxing audio with video locally...', 15);
       try {
         await ensureFFmpeg();
+        await safeDelete(vIn);
+        await safeDelete(aIn);
+        await safeDelete('dubbed.mp4');
         await ffmpeg.writeFile(vIn, await fetchFile(baseFile));
         await ffmpeg.writeFile(aIn, await fetchFile(dubFile));
         const code = await ffmpeg.exec([
           '-i', vIn, '-i', aIn,
           '-map', '0:v:0', '-map', '1:a:0',
-          '-c:v', 'copy', '-c:a', 'aac', '-shortest',
+          '-c:v', 'copy', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-shortest',
           '-movflags', '+faststart', 'dubbed.mp4'
         ]);
-        if (code !== 0) throw new Error('Audio replacement failed');
+        if (code !== 0) throw new Error(`Audio mux exited with code ${code}`);
         const outData = await ffmpeg.readFile('dubbed.mp4');
-        presentEditedVideo(new Blob([outData], { type: 'video/mp4' }), 'vidhak-dubbed.mp4', 'Dubbed audio applied — playing in Edited Preview.');
+        presentEditedVideo(new Blob([outData], { type: 'video/mp4' }), 'vidhak-dubbed.mp4', 'Voiceover applied — playing in Edited Preview.');
       } catch (err) {
-        log(`Dub error: ${err instanceof Error ? err.message : String(err)}`);
+        const msg = err instanceof Error ? err.message : String(err);
+        log(`[ERR] Dubbing failed: ${msg}`);
+        appendMessage('ai', `Voiceover mux failed: ${msg}`);
       } finally {
         await safeDelete(vIn);
         await safeDelete(aIn);
@@ -1434,10 +1519,26 @@
       }
     });
 
-    function appendMessage(role, text, action = null) {
+    function appendMessage(role, text, action = null, voiceoverText = null) {
       const div = document.createElement('div');
       div.className = `msg msg--${role}`;
       div.textContent = text;
+
+      if (voiceoverText && role === 'ai') {
+        const ttsBar = document.createElement('div');
+        ttsBar.className = 'msg-action';
+        const ttsBtn = document.createElement('button');
+        ttsBtn.type = 'button';
+        ttsBtn.className = 'btn btn--mint';
+        ttsBtn.textContent = 'Generate AI Voiceover from Script';
+        ttsBtn.addEventListener('click', () => {
+          if (dubPanel) dubPanel.hidden = false;
+          if ($('ttsTextInput')) $('ttsTextInput').value = String(voiceoverText).slice(0, 195);
+          $('generateTtsBtn')?.click();
+        });
+        ttsBar.appendChild(ttsBtn);
+        div.appendChild(ttsBar);
+      }
 
       if (action && role === 'ai') {
         const bar = document.createElement('div');
@@ -1516,7 +1617,7 @@
         log(`[CHAT] HTTP ${res.status} OK (${data.model || 'groq'})`);
         thinkingEl.remove();
         chatHistory.push({ role: 'assistant', content: reply });
-        appendMessage('ai', reply, data.action || null);
+        appendMessage('ai', reply, data.action || null, data.voiceoverText || null);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`[ERR] Copilot network/client error: ${msg}`);
