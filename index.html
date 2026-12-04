@@ -435,6 +435,12 @@
       background: var(--surface-2);
       border: 1px solid var(--border-strong);
     }
+    .msg--error {
+      align-self: flex-start;
+      background: rgba(226, 109, 109, 0.14);
+      border: 1px solid rgba(226, 109, 109, 0.45);
+      color: #f6b8b8;
+    }
     .msg--user {
       align-self: flex-end;
       background: var(--text);
@@ -523,7 +529,7 @@
             <p class="eyebrow">LOCAL RENDERING · AUTO H.264 PLAYBACK · STORY CUTS</p>
             <h1>Drop a video to edit <em>in your browser.</em></h1>
             <p class="sub">Export in 9:16, 16:9, or any ratio. Any unplayable codec (HEVC/MKV/AVI) is automatically converted to browser-ready H.264 MP4.</p>
-            <button class="btn btn--primary" id="pickBtn" type="button">Choose Video File</button>
+            <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn btn--primary" id="pickBtn" type="button">Choose Video File</button><button class="btn" id="sampleBtn" type="button">Load Sample Clip</button></div>
           </div>
 
           <video id="videoPlayer" controls playsinline preload="metadata" hidden></video>
@@ -622,7 +628,7 @@
           <h2>AI Edit Copilot</h2>
           <span style="font-size:12px;color:var(--dim)">Story cuts · silence removal · voiceover</span>
         </div>
-        <span class="badge">Llama 3.3 70B</span>
+        <span class="badge">GPT-OSS 120B</span>
       </div>
 
       <div class="chat-messages" id="chatMessages">
@@ -693,7 +699,8 @@
 
     function log(msg) {
       const box = $('logBox');
-      box.textContent = (msg + '\n' + (box.textContent || '')).slice(0, 2400);
+      const ts = new Date().toTimeString().slice(0, 8);
+      box.textContent = (`[${ts}] ${msg}\n` + (box.textContent || '')).slice(0, 3200);
     }
 
     function buildRatioFilter(ratio, fitMode = 'crop') {
@@ -1241,6 +1248,7 @@
       const thinkingEl = appendMessage('ai', 'Thinking...');
       try {
         const videoContext = baseFile ? {
+          videoLoaded: true,
           fileName: baseFile.name,
           durationSec: Number((videoPlayer.duration || 0).toFixed(2)),
           resolution: videoPlayer.videoWidth ? `${videoPlayer.videoWidth}x${videoPlayer.videoHeight}` : 'unknown',
@@ -1256,24 +1264,74 @@
           } : null,
         } : { videoLoaded: false };
 
+        log('[CHAT] POST /ai-video-editor/api/chat');
         const res = await fetch('/ai-video-editor/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ messages: chatHistory, videoContext }),
         });
-        const data = await res.json();
-        thinkingEl.remove();
-        if (!res.ok) throw new Error(data.error || 'Chat request failed');
+        const rawText = await res.text();
+        let data = {};
+        try { data = JSON.parse(rawText); } catch {}
+
+        if (!res.ok) {
+          const errMsg = data.error || rawText.slice(0, 180) || `HTTP ${res.status}`;
+          log(`[ERR] POST /ai-video-editor/api/chat -> HTTP ${res.status}: ${errMsg}`);
+          thinkingEl.className = 'msg msg--error';
+          thinkingEl.textContent = `Request failed (HTTP ${res.status}): ${errMsg}`;
+          chatHistory.pop();
+          return;
+        }
 
         const reply = data.reply || 'Here is my suggestion.';
+        log(`[CHAT] HTTP ${res.status} OK (${data.model || 'groq'})`);
+        thinkingEl.remove();
         chatHistory.push({ role: 'assistant', content: reply });
         appendMessage('ai', reply, data.action || null);
       } catch (err) {
-        thinkingEl.textContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
+        const msg = err instanceof Error ? err.message : String(err);
+        log(`[ERR] Copilot network/client error: ${msg}`);
+        thinkingEl.className = 'msg msg--error';
+        thinkingEl.textContent = `Error: ${msg}`;
+        chatHistory.pop();
       } finally {
         sendChatBtn.disabled = false;
       }
     }
+
+    // One-click 6s H.264 sample clip (2s tone + 2s silent gap + 2s tone) for instant onboarding & QA
+    $('sampleBtn').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (isBusy) return;
+      setBusy(true, 'Generating 6s sample clip...', 'Building local H.264 MP4 with a 2s silent gap...', 15);
+      try {
+        await ensureFFmpeg();
+        await safeDelete('sample.mp4');
+        const code = await ffmpeg.exec([
+          '-f', 'lavfi', '-i', 'testsrc=duration=6:size=640x360:rate=24',
+          '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+          '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono:d=2',
+          '-f', 'lavfi', '-i', 'sine=frequency=523:duration=2',
+          '-filter_complex', '[1:a][2:a][3:a]concat=n=3:v=0:a=1[aout]',
+          '-map', '0:v:0', '-map', '[aout]',
+          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '24',
+          '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
+          '-movflags', '+faststart', 'sample.mp4'
+        ]);
+        if (code !== 0) throw new Error(`Sample clip generation failed (code ${code})`);
+        const data = await ffmpeg.readFile('sample.mp4');
+        const sampleFile = new File([data], 'vidhak-sample-6s.mp4', { type: 'video/mp4' });
+        setBaseFile(sampleFile, false);
+        appendMessage('ai', 'Loaded 6-second sample clip (with a 2-second silent gap from 2s to 4s). Try trimming, switching to 9:16, or asking me to cut the silence!');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        log(`[ERR] Sample clip failed: ${msg}`);
+        appendMessage('ai', `Could not generate sample clip: ${msg}`);
+      } finally {
+        await safeDelete('sample.mp4');
+        setBusy(false);
+      }
+    });
 
     
     let showTimestamps = false;
