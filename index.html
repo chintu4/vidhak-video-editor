@@ -651,10 +651,128 @@
   </main>
 
   <script type="module">
-    import { FFmpeg } from '/ai-video-editor/vendor/@ffmpeg/ffmpeg@0.12.15/dist/esm/index.js';
-    import { fetchFile } from '/ai-video-editor/vendor/@ffmpeg/util@0.12.2/dist/esm/index.js';
+    async function fetchFile(fileOrBlob) {
+      if (fileOrBlob instanceof Uint8Array) return fileOrBlob;
+      return new Uint8Array(await fileOrBlob.arrayBuffer());
+    }
 
-    const ffmpeg = new FFmpeg();
+    // Self-contained classic Web Worker wrapper for @ffmpeg/core UMD (zero ESM worker/import hang)
+    class LocalFFmpeg {
+      constructor() {
+        this.worker = null;
+        this.msgId = 0;
+        this.pending = new Map();
+        this.listeners = { log: [], progress: [] };
+      }
+      on(evt, fn) {
+        if (this.listeners[evt]) this.listeners[evt].push(fn);
+      }
+      terminate() {
+        if (this.worker) {
+          this.worker.terminate();
+          this.worker = null;
+        }
+        for (const [, p] of this.pending) p.reject(new Error('Worker terminated'));
+        this.pending.clear();
+      }
+      _send(type, data, transfer = []) {
+        return new Promise((resolve, reject) => {
+          if (!this.worker) return reject(new Error('FFmpeg worker not started'));
+          const id = ++this.msgId;
+          this.pending.set(id, { resolve, reject });
+          this.worker.postMessage({ id, type, data }, transfer);
+        });
+      }
+      async load({ coreURL, wasmURL }, onStatus = () => {}) {
+        this.terminate();
+        const workerSrc = `
+          let core = null;
+          self.onerror = (e) => {
+            self.postMessage({ type: 'status', msg: 'Worker uncaught error: ' + (e.message || e) });
+          };
+          self.onunhandledrejection = (e) => {
+            self.postMessage({ type: 'status', msg: 'Worker unhandled rejection: ' + (e.reason && e.reason.message ? e.reason.message : e.reason) });
+          };
+          self.postMessage({ type: 'status', msg: 'Classic worker booted' });
+          self.onmessage = async (ev) => {
+            const { id, type, data } = ev.data || {};
+            try {
+              if (type === 'LOAD') {
+                self.postMessage({ type: 'status', msg: 'Running importScripts(ffmpeg-core.js)...' });
+                importScripts(data.coreURL);
+                if (typeof self.createFFmpegCore !== 'function') {
+                  throw new Error('createFFmpegCore not found after importScripts');
+                }
+                self.postMessage({ type: 'status', msg: 'Instantiating WebAssembly module...' });
+                const hash = btoa(JSON.stringify({ wasmURL: data.wasmURL }));
+                core = await self.createFFmpegCore({
+                  mainScriptUrlOrBlob: data.coreURL + '#' + hash,
+                });
+                core.setLogger((d) => self.postMessage({ type: 'LOG', data: d }));
+                core.setProgress((d) => self.postMessage({ type: 'PROGRESS', data: d }));
+                self.postMessage({ type: 'status', msg: 'WebAssembly core ready' });
+                self.postMessage({ id, type: 'OK', data: true });
+                return;
+              }
+              if (!core) throw new Error('FFmpeg core not loaded');
+              if (type === 'WRITE') {
+                core.FS.writeFile(data.path, data.bytes);
+                self.postMessage({ id, type: 'OK', data: true });
+              } else if (type === 'READ') {
+                const out = core.FS.readFile(data.path);
+                self.postMessage({ id, type: 'OK', data: out }, [out.buffer]);
+              } else if (type === 'DELETE') {
+                core.FS.unlink(data.path);
+                self.postMessage({ id, type: 'OK', data: true });
+              } else if (type === 'EXEC') {
+                core.setTimeout(-1);
+                core.exec('-nostdin', '-y', ...data.args);
+                const ret = core.ret;
+                core.reset();
+                self.postMessage({ id, type: 'OK', data: ret });
+              } else {
+                throw new Error('Unknown worker command: ' + type);
+              }
+            } catch (err) {
+              self.postMessage({ id, type: 'ERR', data: err && err.message ? err.message : String(err) });
+            }
+          };
+        `;
+        const blobUrl = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }));
+        this.worker = new Worker(blobUrl);
+        URL.revokeObjectURL(blobUrl);
+        this.worker.onerror = (ev) => {
+          const msg = ev?.message || 'Worker script error';
+          onStatus(`Worker error: ${msg}`);
+          for (const [, p] of this.pending) p.reject(new Error(msg));
+          this.pending.clear();
+        };
+        this.worker.onmessageerror = () => {
+          onStatus('Worker message deserialization error');
+        };
+        this.worker.onmessage = (ev) => {
+          const { id, type, data, msg } = ev.data || {};
+          if (type === 'status') { onStatus(msg); return; }
+          if (type === 'LOG') { this.listeners.log.forEach((f) => f(data)); return; }
+          if (type === 'PROGRESS') { this.listeners.progress.forEach((f) => f(data)); return; }
+          const p = this.pending.get(id);
+          if (!p) return;
+          this.pending.delete(id);
+          if (type === 'ERR') p.reject(new Error(data || 'Worker error'));
+          else p.resolve(data);
+        };
+        return this._send('LOAD', { coreURL, wasmURL });
+      }
+      writeFile(path, bytes) {
+        const copy = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+        return this._send('WRITE', { path, bytes: copy }, [copy.buffer]);
+      }
+      readFile(path) { return this._send('READ', { path }); }
+      deleteFile(path) { return this._send('DELETE', { path }); }
+      exec(args) { return this._send('EXEC', { args }); }
+    }
+
+    const ffmpeg = new LocalFFmpeg();
     let ffmpegReady = false;
     let isBusy = false;
 
@@ -778,6 +896,7 @@
         activeAbort.abort(new Error('Cancelled by user'));
         activeAbort = null;
       }
+      if (!ffmpegReady) ffmpeg.terminate();
       log('[UI] Operation cancelled by user.');
       setBusy(false);
     });
@@ -787,8 +906,8 @@
       $('engineStatus').textContent = 'Loading Engine...';
       busyTitle.textContent = 'Loading local video engine (one-time)...';
       busySub.textContent = 'Starting ffmpeg.wasm download...';
-      log('[WASM] Initializing same-origin ffmpeg.wasm engine...');
-      ffmpeg.on('log', ({ message }) => log(message));
+      log('[WASM] Initializing classic UMD ffmpeg.wasm engine...');
+      ffmpeg.on('log', ({ message }) => { if (message) log(message); });
       ffmpeg.on('progress', ({ progress }) => {
         if (isBusy && typeof progress === 'number' && progress >= 0 && progress <= 1) {
           const pct = Math.round(progress * 100);
@@ -796,23 +915,28 @@
           busySub.textContent = `Rendering locally... ${pct}%`;
         }
       });
-      const coreBase = '/ai-video-editor/vendor/@ffmpeg/core@0.12.10/dist/esm';
+      const coreBase = '/ai-video-editor/vendor/@ffmpeg/core@0.12.10/dist/umd';
       try {
         const coreURL = await fetchWithProgress(`${coreBase}/ffmpeg-core.js`, 'text/javascript', 'ffmpeg-core.js', 20000);
         const wasmURL = await fetchWithProgress(`${coreBase}/ffmpeg-core.wasm`, 'application/wasm', 'ffmpeg-core.wasm', 35000);
         busySub.textContent = 'Compiling WebAssembly worker...';
         progressFill.style.width = '95%';
-        const classWorkerURL = '/ai-video-editor/vendor/@ffmpeg/ffmpeg@0.12.15/dist/esm/worker.js';
-        log(`[WASM] Starting worker ${classWorkerURL}`);
-        const loadPromise = ffmpeg.load({ coreURL, wasmURL, classWorkerURL });
+        const loadPromise = ffmpeg.load({ coreURL, wasmURL }, (msg) => {
+          log(`[WORKER] ${msg}`);
+          busySub.textContent = msg;
+        });
         const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('WebAssembly worker initialization timed out after 25s')), 25000)
+          setTimeout(() => {
+            ffmpeg.terminate();
+            reject(new Error('WebAssembly worker initialization timed out after 20s'));
+          }, 20000)
         );
         await Promise.race([loadPromise, timeoutPromise]);
         ffmpegReady = true;
         $('engineStatus').textContent = 'Local Engine Ready';
-        log('[WASM] ffmpeg.wasm ready (same-origin worker).');
+        log('[WASM] ffmpeg.wasm ready (classic UMD worker).');
       } catch (err) {
+        ffmpeg.terminate();
         $('engineStatus').textContent = 'Engine Load Failed';
         log(`[ERR] ffmpeg.wasm load failed: ${err instanceof Error ? err.message : String(err)}`);
         throw err;
