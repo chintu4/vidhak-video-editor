@@ -141,10 +141,7 @@
       font-family: var(--font-mono);
       font-size: 11px;
       color: var(--dim);
-      overflow: hidden;
-      text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 220px;
     }
 
     .stage-body {
@@ -805,9 +802,11 @@
         const wasmURL = await fetchWithProgress(`${coreBase}/ffmpeg-core.wasm`, 'application/wasm', 'ffmpeg-core.wasm', 35000);
         busySub.textContent = 'Compiling WebAssembly worker...';
         progressFill.style.width = '95%';
-        const loadPromise = ffmpeg.load({ coreURL, wasmURL });
+        const classWorkerURL = '/ai-video-editor/vendor/@ffmpeg/ffmpeg@0.12.15/dist/esm/worker.js';
+        log(`[WASM] Starting worker ${classWorkerURL}`);
+        const loadPromise = ffmpeg.load({ coreURL, wasmURL, classWorkerURL });
         const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('WebAssembly worker initialization timed out after 15s')), 15000)
+          setTimeout(() => reject(new Error('WebAssembly worker initialization timed out after 25s')), 25000)
         );
         await Promise.race([loadPromise, timeoutPromise]);
         ffmpegReady = true;
