@@ -683,6 +683,10 @@
     };
 
     const $ = (id) => document.getElementById(id);
+    const setHidden = (elOrId, val) => {
+      const el = typeof elOrId === 'string' ? $(elOrId) : elOrId;
+      if (el) el.hidden = val;
+    };
     const videoPlayer = $('videoPlayer');
     const fileInput = $('fileInput');
     const dubInput = $('dubInput');
@@ -894,19 +898,19 @@
         if (editedUrl) URL.revokeObjectURL(editedUrl);
         editedBlob = null;
         editedUrl = null;
-        tabEdited.disabled = true;
-        downloadBtn.hidden = true;
-        useEditedAsBaseBtn.hidden = true;
+        if (tabEdited) tabEdited.disabled = true;
+        setHidden(downloadBtn, true);
+        setHidden(useEditedAsBaseBtn, true);
         transcriptData = null;
-        $('transcriptDrawer').hidden = true;
+        setHidden('transcriptCard', true);
       }
 
-      dropzone.hidden = true;
-      videoPlayer.hidden = false;
-      $('stageBar').hidden = false;
-      $('controlDock').hidden = false;
-      replaceBtn.hidden = false;
-      codecBanner.hidden = true;
+      setHidden(dropzone, true);
+      setHidden(videoPlayer, false);
+      setHidden('stageBar', false);
+      setHidden('controlDock', false);
+      setHidden(replaceBtn, false);
+      setHidden(codecBanner, true);
 
       showTab('original');
       log(`Loaded ${file.name} (${(file.size / 1048576).toFixed(2)} MB)`);
@@ -1386,7 +1390,7 @@
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`[ERR] Sample clip failed: ${msg}`);
-        appendMessage('ai', `Could not load sample clip: ${msg}`);
+        appendMessage('ai', 'Could not load the sample clip right now. Please try again or upload a local video (details in Technical Logs).');
       } finally {
         setBusy(false);
       }
