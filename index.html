@@ -660,14 +660,19 @@
     class LocalFFmpeg {
       constructor() {
         this.worker = null;
+        this.loaded = false;
         this.msgId = 0;
         this.pending = new Map();
         this.listeners = { log: [], progress: [] };
+      }
+      isAlive() {
+        return Boolean(this.worker && this.loaded);
       }
       on(evt, fn) {
         if (this.listeners[evt]) this.listeners[evt].push(fn);
       }
       terminate() {
+        this.loaded = false;
         if (this.worker) {
           this.worker.terminate();
           this.worker = null;
@@ -742,6 +747,7 @@
         this.worker = new Worker(blobUrl);
         URL.revokeObjectURL(blobUrl);
         this.worker.onerror = (ev) => {
+          this.loaded = false;
           const msg = ev?.message || 'Worker script error';
           onStatus(`Worker error: ${msg}`);
           for (const [, p] of this.pending) p.reject(new Error(msg));
@@ -761,7 +767,9 @@
           if (type === 'ERR') p.reject(new Error(data || 'Worker error'));
           else p.resolve(data);
         };
-        return this._send('LOAD', { coreURL, wasmURL });
+        const ok = await this._send('LOAD', { coreURL, wasmURL });
+        this.loaded = true;
+        return ok;
       }
       writeFile(path, bytes) {
         const copy = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -901,45 +909,68 @@
       setBusy(false);
     });
 
+    let ffmpegListenersBound = false;
+    let cachedCoreURL = null;
+    let cachedWasmURL = null;
+
     async function ensureFFmpeg() {
-      if (ffmpegReady) return;
+      if (ffmpegReady && ffmpeg.isAlive()) return;
+      ffmpegReady = false;
       $('engineStatus').textContent = 'Loading Engine...';
-      busyTitle.textContent = 'Loading local video engine (one-time)...';
-      busySub.textContent = 'Starting ffmpeg.wasm download...';
+      busyTitle.textContent = cachedWasmURL ? 'Restarting local video engine...' : 'Loading local video engine (one-time)...';
+      busySub.textContent = cachedWasmURL ? 'Re-initializing WebAssembly worker...' : 'Starting ffmpeg.wasm download...';
       log('[WASM] Initializing classic UMD ffmpeg.wasm engine...');
-      ffmpeg.on('log', ({ message }) => { if (message) log(message); });
-      ffmpeg.on('progress', ({ progress }) => {
-        if (isBusy && typeof progress === 'number' && progress >= 0 && progress <= 1) {
-          const pct = Math.round(progress * 100);
-          progressFill.style.width = `${Math.max(5, pct)}%`;
-          busySub.textContent = `Rendering locally... ${pct}%`;
-        }
-      });
+
+      if (!ffmpegListenersBound) {
+        ffmpegListenersBound = true;
+        ffmpeg.on('log', ({ message }) => {
+          if (!message) return;
+          const trimmed = String(message).trim();
+          if (trimmed === 'Aborted()' || trimmed === 'Aborted(0)') return;
+          log(message);
+        });
+        ffmpeg.on('progress', ({ progress }) => {
+          if (isBusy && typeof progress === 'number' && progress >= 0 && progress <= 1) {
+            const pct = Math.round(progress * 100);
+            progressFill.style.width = `${Math.max(5, pct)}%`;
+            busySub.textContent = `Rendering locally... ${pct}%`;
+          }
+        });
+      }
+
       const coreBase = '/ai-video-editor/vendor/@ffmpeg/core@0.12.10/dist/umd';
+      let initTimer = null;
       try {
-        const coreURL = await fetchWithProgress(`${coreBase}/ffmpeg-core.js`, 'text/javascript', 'ffmpeg-core.js', 20000);
-        const wasmURL = await fetchWithProgress(`${coreBase}/ffmpeg-core.wasm`, 'application/wasm', 'ffmpeg-core.wasm', 35000);
+        if (!cachedCoreURL) {
+          cachedCoreURL = await fetchWithProgress(`${coreBase}/ffmpeg-core.js`, 'text/javascript', 'ffmpeg-core.js', 20000);
+        }
+        if (!cachedWasmURL) {
+          cachedWasmURL = await fetchWithProgress(`${coreBase}/ffmpeg-core.wasm`, 'application/wasm', 'ffmpeg-core.wasm', 35000);
+        }
         busySub.textContent = 'Compiling WebAssembly worker...';
         progressFill.style.width = '95%';
-        const loadPromise = ffmpeg.load({ coreURL, wasmURL }, (msg) => {
+        const loadPromise = ffmpeg.load({ coreURL: cachedCoreURL, wasmURL: cachedWasmURL }, (msg) => {
           log(`[WORKER] ${msg}`);
           busySub.textContent = msg;
         });
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => {
+        const timeoutPromise = new Promise((_, reject) => {
+          initTimer = setTimeout(() => {
             ffmpeg.terminate();
             reject(new Error('WebAssembly worker initialization timed out after 20s'));
-          }, 20000)
-        );
+          }, 20000);
+        });
         await Promise.race([loadPromise, timeoutPromise]);
         ffmpegReady = true;
         $('engineStatus').textContent = 'Local Engine Ready';
         log('[WASM] ffmpeg.wasm ready (classic UMD worker).');
       } catch (err) {
+        ffmpegReady = false;
         ffmpeg.terminate();
         $('engineStatus').textContent = 'Engine Load Failed';
         log(`[ERR] ffmpeg.wasm load failed: ${err instanceof Error ? err.message : String(err)}`);
         throw err;
+      } finally {
+        if (initTimer) clearTimeout(initTimer);
       }
     }
 
@@ -1379,9 +1410,15 @@
         progressFill.style.width = '75%';
         const form = new FormData();
         form.append('file', audioBlob, 'audio.mp3');
+        log(`[TRANSCRIBE] POST /ai-video-editor/api/transcribe (${(audioBlob.size / 1024).toFixed(0)} KB)`);
         const res = await fetch('/ai-video-editor/api/transcribe', { method: 'POST', body: form });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error?.message || data.error || 'Transcription failed');
+        if (!res.ok) {
+          const errMsg = data.error?.message || data.error || `HTTP ${res.status}`;
+          log(`[ERR] POST /ai-video-editor/api/transcribe -> HTTP ${res.status}: ${errMsg}`);
+          throw new Error(errMsg);
+        }
+        log(`[TRANSCRIBE] HTTP ${res.status} OK`);
 
         transcriptData = data;
         renderTranscriptView();
@@ -1553,7 +1590,7 @@
       if (!transcriptData) return;
       $('transcriptBox').textContent = getFormattedTranscript();
       const words = (transcriptData.text || '').trim().split(/\s+/).filter(Boolean).length;
-      $('transcriptStats').textContent = `${words} words`;
+      $('transcriptStats').textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
     }
 
     $('toggleTimestampsBtn').addEventListener('click', () => {
