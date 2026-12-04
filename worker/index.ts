@@ -2,6 +2,35 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // 0. Same-origin proxy for @ffmpeg/* packages so ES module workers & WASM load cleanly under COOP/COEP
+    if (url.pathname.startsWith('/ai-video-editor/vendor/')) {
+      const pkgPath = url.pathname.slice('/ai-video-editor/vendor/'.length);
+      if (!pkgPath.startsWith('@ffmpeg/')) {
+        return new Response('Forbidden vendor path', { status: 403 });
+      }
+      const upstreams = [
+        `https://cdn.jsdelivr.net/npm/${pkgPath}`,
+        `https://unpkg.com/${pkgPath}`,
+      ];
+      let lastRes = null;
+      for (const targetUrl of upstreams) {
+        const upstreamRes = await fetch(targetUrl, { cf: { cacheEverything: true, cacheTtl: 86400 } });
+        if (upstreamRes.ok) {
+          const headers = new Headers(upstreamRes.headers);
+          if (pkgPath.endsWith('.js') || pkgPath.endsWith('.mjs')) {
+            headers.set('Content-Type', 'application/javascript; charset=utf-8');
+          } else if (pkgPath.endsWith('.wasm')) {
+            headers.set('Content-Type', 'application/wasm');
+          }
+          headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+          headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+          return new Response(upstreamRes.body, { status: 200, headers });
+        }
+        lastRes = upstreamRes;
+      }
+      return new Response('Upstream vendor asset unavailable', { status: lastRes ? lastRes.status : 502 });
+    }
+
     // 1. AI transcription proxy (Groq Whisper Large v3 Turbo free tier)
     if (url.pathname === '/ai-video-editor/api/transcribe' && request.method === 'POST') {
       if (!env.GROQ_API_KEY) {
@@ -117,14 +146,13 @@ CRITICAL RULES:
 
         lastStatus = upstream.status;
         lastError = data.error?.message || rawText.slice(0, 240) || `HTTP ${upstream.status}`;
-        // Continue to fallback model on rate limit, deprecation, or server error
         if (![400, 404, 429, 500, 502, 503].includes(upstream.status)) break;
       }
 
       return Response.json({ error: lastError }, { status: lastStatus });
     }
 
-    // 3. Proxy static frontend assets from Cloudflare Pages
+    // 3. Proxy static frontend assets from Cloudflare Pages (including /sample.mp4)
     const origin = env.PAGES_ORIGIN || 'https://vidhak-video-editor.pages.dev';
     const target = new URL(url.pathname.replace(/^\/ai-video-editor/, '') || '/', origin);
     target.search = url.search;
@@ -132,6 +160,7 @@ CRITICAL RULES:
     const headers = new Headers(assetRes.headers);
     headers.set('Cross-Origin-Opener-Policy', 'same-origin');
     headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+    headers.set('Cross-Origin-Resource-Policy', 'same-origin');
     return new Response(assetRes.body, { status: assetRes.status, headers });
   },
 };
