@@ -447,7 +447,7 @@ Return ONLY valid JSON:
   "action": null | {
     "label": "Approve & Apply: Short action label",
     "type": "vidhak" | "trim" | "story" | "ffmpeg",
-    "code": "const clip = vidhak.open('INPUT_FILE'); await vidhak.pipe(clip, [vidhak.reframe('9:16','crop'), vidhak.loudnorm(-14)]).export('vidhak-edited.mp4');",
+    "code": "const clip = vidhak.open('INPUT_FILE');\\n// > Rendering 9:16 clip with -14 LUFS audio\\nawait vidhak.pipe(clip, [vidhak.reframe('9:16','crop'), vidhak.loudnorm(-14)]).export('vidhak-edited.mp4');",
     "ops": [{"op": "reframe", "ratio": "9:16", "fit": "crop"}],
     "start": 0,
     "end": 10,
@@ -462,7 +462,7 @@ VIDHAK SDK CODE GENERATION (PREFERRED FOR MULTI-STEP EDITS):
 - Prefer "type": "vidhak" with ultra-short JS in "code" using ONLY the vidhak API (never raw Workers, DOM, fetch, or raw FFmpeg flags unless no vidhak op fits).
 - PARALLEL FIRST: Group independent I/O & analysis (clip.scanSilences(), clip.transcribe(), vidhak.tts(...)) inside await vidhak.parallel([...]).
 - FUSE VIDEO OPS: Chain dependent transforms (vidhak.trim(s,e), vidhak.reframe(ratio,fit), vidhak.speed(rate), vidhak.loudnorm(lufs), vidhak.muxAudio(audio)) inside ONE await vidhak.pipe(clip, [...]).export('vidhak-edited.mp4') so vidhak compiles a single fast pass.
-- LIVE PROGRESS: Never write UI/progress boilerplate; vidhak streams live status automatically.
+- LIVE PROGRESS COMMENTS: Place ONLY 1-3 short top-level // > <status> comments (<=8 words) directly before each await phase so they display live to the user during execution. Write ZERO other comments (never comment inside arrays/objects or call UI code).
 - Use "story" for multi-clip timestamp stitches, or "ffmpeg" only for unsupported filters.
 - When videoContext.videoLoaded is false, set "action" to null, outline the plan, and ask them to load a video first.
 
