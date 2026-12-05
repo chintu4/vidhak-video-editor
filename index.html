@@ -768,6 +768,11 @@
                   <option value="Arabic">Arabic (العربية)</option>
                   <option value="Japanese">Japanese (日本語)</option>
                   <option value="Korean">Korean (한국어)</option>
+                  <option value="Indonesian">Indonesian (Bahasa)</option>
+                  <option value="Vietnamese">Vietnamese (Tiếng Việt)</option>
+                  <option value="Turkish">Turkish (Türkçe)</option>
+                  <option value="Russian">Russian (Русский)</option>
+                  <option value="Italian">Italian (Italiano)</option>
                 </select>
               </div>
               <button class="btn" id="translateScriptBtn" type="button">Translate Script</button>
@@ -783,6 +788,7 @@
                 </select>
               </div>
               <button class="btn" id="autoScriptBtn" type="button">Auto-Script Video</button>
+              <button class="btn" id="browserSpeakBtn" type="button" title="Speak text using device/browser speech synthesis for any language">Browser Voice</button>
               <button class="btn btn--primary" id="generateTtsBtn" type="button">Generate AI Voice</button>
               <button class="btn" id="pickDubBtn" type="button">Upload Audio</button>
             </div>
@@ -1682,7 +1688,7 @@
           const res = await fetch('/ai-video-editor/api/tts', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: chunks[i], voice }),
+            body: JSON.stringify({ text: chunks[i], voice, language: $('targetLangSelect')?.value || 'English' }),
           });
           if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
@@ -2438,6 +2444,35 @@
         setTimeout(() => { runAutoScan(file); }, 80);
       }
     };
+
+    const langToBcp47 = {
+      English: 'en-US', Hindi: 'hi-IN', Telugu: 'te-IN', Tamil: 'ta-IN',
+      Kannada: 'kn-IN', Malayalam: 'ml-IN', Bengali: 'bn-IN', Marathi: 'mr-IN',
+      Spanish: 'es-ES', French: 'fr-FR', German: 'de-DE', Portuguese: 'pt-PT',
+      Arabic: 'ar-SA', Japanese: 'ja-JP', Korean: 'ko-KR', Indonesian: 'id-ID',
+      Vietnamese: 'vi-VN', Turkish: 'tr-TR', Russian: 'ru-RU', Italian: 'it-IT',
+    };
+
+    $('browserSpeakBtn')?.addEventListener('click', () => {
+      const txt = ($('ttsTextInput')?.value || '').trim();
+      if (!txt) {
+        $('dubStatusLabel').textContent = 'Enter or generate a script first';
+        return;
+      }
+      if (!('speechSynthesis' in window)) {
+        $('dubStatusLabel').textContent = 'Browser speechSynthesis not supported on this device';
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const langName = $('targetLangSelect')?.value || 'English';
+      const utter = new SpeechSynthesisUtterance(txt);
+      utter.lang = langToBcp47[langName] || 'en-US';
+      $('dubStatusLabel').textContent = `Speaking via browser voice (${utter.lang})...`;
+      utter.onend = () => {
+        $('dubStatusLabel').textContent = `Browser voice finished (${utter.lang})`;
+      };
+      window.speechSynthesis.speak(utter);
+    });
   </script>
 </body>
 </html>
