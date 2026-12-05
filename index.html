@@ -1265,6 +1265,12 @@
       downloadBtn.hidden = false;
       useEditedAsBaseBtn.hidden = false;
       showTab('edited');
+      videoPlayer.addEventListener('loadedmetadata', () => {
+        if (activeTab === 'edited' && Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0) {
+          $('endSec').value = videoPlayer.duration.toFixed(1);
+          syncScrubberUI();
+        }
+      }, { once: true });
       videoPlayer.play().catch(() => {});
       log(summaryLog);
     }
@@ -1887,7 +1893,13 @@
         const sampleFile = new File([blob], 'vidhak-sample.mp4', { type: 'video/mp4' });
         setBaseFile(sampleFile, false);
         log(`[SAMPLE] Loaded vidhak-sample.mp4 (${(blob.size / 1048576).toFixed(2)} MB) instantly.`);
-        appendMessage('ai', 'Spoken sample clip loaded (14.7s with a 2-second silent pause at 5.2s–7.2s). Try dragging the trim handles, clicking Transcribe → Burn Captions, or asking me to Cut silences!');
+        const showSampleSummary = () => {
+          const d = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? `${videoPlayer.duration.toFixed(1)}s` : 'clip';
+          const dims = (videoPlayer.videoWidth && videoPlayer.videoHeight) ? ` (${videoPlayer.videoWidth}×${videoPlayer.videoHeight})` : '';
+          appendMessage('ai', `Sample clip loaded (${d}${dims}). Smart Scan is checking for silences and framing—try dragging the trim handles, clicking Transcribe, or asking me to Cut silences!`);
+        };
+        if (videoPlayer.readyState >= 1) showSampleSummary();
+        else videoPlayer.addEventListener('loadedmetadata', showSampleSummary, { once: true });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`[ERR] Sample clip failed: ${msg}`);
@@ -2021,9 +2033,13 @@
         boxed: "FontName=DejaVu Sans,FontSize=18,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BackColour=&H99000000,BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginV=24",
       };
       const forceStyle = styleMap[styleKey] || styleMap.reels;
-      const sourceFile = (activeTab === 'edited' && editedBlob)
+      const useEditedSource = Boolean(editedBlob && (activeTab === 'edited' || useEditedAsBaseBtn?.dataset.autoChain === '1'));
+      const sourceFile = useEditedSource
         ? new File([editedBlob], editedFilename || 'edited.mp4', { type: 'video/mp4' })
         : baseFile;
+      if (!useEditedSource && editedBlob) {
+        log('[EDIT] Rendering from Original source (previous edit stays under Edited Preview; click Keep Edited as Base to chain onto it).');
+      }
       const inName = `cap_in.${getExt(sourceFile.name)}`;
 
       setBusy(true, 'Burning styled captions...', 'Loading font & rendering subtitles locally...', 15);
