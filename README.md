@@ -1,21 +1,17 @@
-# vidhak-video-editor
+# vidhak Video Editor
 
-Zero-cost browser-based AI video editor served at `https://vidhak.com/ai-video-editor/`.
+Zero-install, browser-based AI video editor running local video/audio processing via WebAssembly alongside edge AI endpoints on Cloudflare Workers.
 
-## Architecture ($0/month)
-- **Client-side video engine (`@ffmpeg/ffmpeg`):** Cutting, trimming, and audio extraction run 100% locally in WebAssembly—zero server CPU/RAM or video upload bandwidth.
-- **Edge API & Subpath Router (`worker/index.ts`):** Cloudflare Worker mounted on `vidhak.com/ai-video-editor*` serves the Cloudflare Pages bundle and forwards extracted ~1 MB MP3 audio to Groq's free `whisper-large-v3-turbo` tier.
-- **Static Hosting:** Cloudflare Pages (`base: '/ai-video-editor/'`).
+## Architecture & Long-Term Reliability
 
-## Setup & Deploy
-1. Install dependencies & build:
-   ```bash
-   npm install
-   npm run build
-   ```
-2. Deploy frontend to Cloudflare Pages (`vidhak-video-editor`) and add your free Groq key to the Worker:
-   ```bash
-   npx wrangler pages deploy dist --project-name=vidhak-video-editor
-   npx wrangler secret put GROQ_API_KEY
-   npx wrangler deploy
-   ```
+* **Frontend (`index.html` on Cloudflare Pages):** Self-contained studio UI with instant `/sample.mp4` preview, dual-handle visual trim scrubber, aspect ratio reframing (`Original`, `9:16`, `16:9`, `1:1`, `4:5`), automatic silence/framing scan, multilingual script/translation + multi-chunk voiceover/dubbing, Whisper transcription (`.TXT` / `.SRT`), and `libass` caption burn-in using self-hosted `/font.ttf`.
+* **Edge Proxy (`worker/index.ts` on Cloudflare Workers):**
+  * Serves `/ai-video-editor/vendor/@ffmpeg/*` same-origin with `COOP`, `COEP`, and `CORP` headers plus multi-CDN fallback (`jsDelivr` -> `unpkg`) so Dedicated Workers never get blocked by cross-origin isolation.
+  * Proxies `/ai-video-editor/api/chat` with multi-model fallback (`openai/gpt-oss-120b` -> `openai/gpt-oss-20b` -> `llama-3.3-70b-versatile`).
+  * Proxies `/ai-video-editor/api/transcribe` with Whisper fallback (`whisper-large-v3-turbo` -> `whisper-large-v3`).
+  * Proxies `/ai-video-editor/api/tts` and exposes `/ai-video-editor/api/health`.
+
+## Maintenance Notes
+
+* Keep `GROQ_API_KEY` configured as a secret binding on the `vidhak-video-editor-proxy` Worker.
+* Always redeploy `/index.html`, `/sample.mp4`, and `/font.ttf` together when publishing a new Cloudflare Pages release so asset manifests stay complete.
