@@ -3825,6 +3825,8 @@
               }
               resolve(Boolean(val));
             };
+
+    window.vidhak = vidhak;
             const timer = setTimeout(() => cleanupAndResolve(true), 2500);
             try {
               objUrl = URL.createObjectURL(fileObj);
@@ -4260,8 +4262,10 @@
 
         const compiledCode = compileVidhakStatusComments(code);
         window.vidhakStatus?.upsertTask('vidhak-sdk', attempt > 0 ? 'Running repaired vidhak script' : 'Running vidhak script', 'Executing abstracted pipeline...', 15);
+        const sdk = (typeof vidhak !== 'undefined') ? vidhak : window.vidhak;
+        if (!sdk) throw new VidhakError('user', 'runtime', 'vidhak runtime is not initialized yet.');
         const runner = new Function('vidhak', `return (async () => { "use strict";\n${compiledCode}\n})();`);
-        await runner(vidhak);
+        await runner(sdk);
         window.vidhakStatus?.finishTask('vidhak-sdk', 'vidhak pipeline completed.');
       } catch (err) {
         const vErr = classifyVidhakError(err, 'runVidhakAction');
