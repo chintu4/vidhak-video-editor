@@ -8,9 +8,11 @@ export default {
       'https://vidhak-video-editor.pages.dev',
     ]);
     const isAllowedOrigin =
-      allowedOrigins.has(originHeader) ||
-      /^https:\/\/[a-z0-9-]+\.vidhak\.com$/i.test(originHeader) ||
-      /^https:\/\/[a-z0-9-]+\.vidhak-video-editor\.pages\.dev$/i.test(originHeader);
+      Boolean(originHeader) &&
+      (allowedOrigins.has(originHeader) ||
+        /^https:\/\/[a-z0-9-]+\.vidhak\.com$/i.test(originHeader) ||
+        /^https:\/\/[a-z0-9-]+\.vidhak-video-editor\.pages\.dev$/i.test(originHeader) ||
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(originHeader));
 
     const corsHeaders = {};
     if (isAllowedOrigin) {
@@ -367,6 +369,9 @@ export default {
     }
 
     // 2. Conversational AI Video Editing Copilot (Groq GPT-OSS 120B -> GPT-OSS 20B -> Llama 3.3 70B fallback)
+    if (url.pathname.startsWith('/ai-video-editor/api/') && request.method === 'POST' && !isAllowedOrigin) {
+      return new Response('Forbidden', { status: 403 });
+    }
     if (url.pathname === '/ai-video-editor/api/chat' && request.method === 'POST') {
       if (!env.GROQ_API_KEY) {
         return Response.json({ error: 'GROQ_API_KEY secret not configured on Worker' }, { status: 500, headers: corsHeaders });
@@ -515,7 +520,7 @@ Context: ${JSON.stringify(videoContext)}
             model,
             response_format: { type: 'json_object' },
             temperature: 0.35,
-            max_completion_tokens: 900,
+            max_completion_tokens: 1600,
             messages: [
               { role: 'system', content: systemPrompt },
               ...formattedMessages,
