@@ -3355,6 +3355,58 @@
       });
     }
 
+    async function probeMediaDuration(blob, timeoutMs = 8000) {
+      if (!blob || typeof blob.size !== 'number' || blob.size < 16) return NaN;
+      const url = URL.createObjectURL(blob);
+      const revoke = () => { try { URL.revokeObjectURL(url); } catch {} };
+
+      const viaElement = await new Promise((resolve) => {
+        const el = document.createElement('video');
+        let settled = false;
+        const finish = (val) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try { el.removeAttribute('src'); el.load(); } catch {}
+          resolve(val);
+        };
+        const timer = setTimeout(() => finish(NaN), timeoutMs);
+        el.preload = 'metadata';
+        el.muted = true;
+        el.onloadedmetadata = () => {
+          const d = Number(el.duration);
+          finish(Number.isFinite(d) && d > 0 ? d : NaN);
+        };
+        el.onerror = () => finish(NaN);
+        el.src = url;
+      });
+      if (Number.isFinite(viaElement) && viaElement > 0) {
+        revoke();
+        return viaElement;
+      }
+
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) {
+          const ctx = new Ctx();
+          try {
+            const bytes = await blob.arrayBuffer();
+            const decoded = await new Promise((resolve, reject) => {
+              const maybe = ctx.decodeAudioData(bytes.slice(0), resolve, reject);
+              if (maybe && typeof maybe.then === 'function') maybe.then(resolve, reject);
+            });
+            const d = Number(decoded && decoded.duration);
+            if (Number.isFinite(d) && d > 0) return d;
+          } finally {
+            try { ctx.close(); } catch {}
+          }
+        }
+      } catch {}
+
+      revoke();
+      return NaN;
+    }
+
     function compileAtempoStages(rate) {
       const stages = [];
       let r = Math.max(0.25, Math.min(4.0, Number(rate) || 1));
@@ -3624,6 +3676,14 @@
               });
             }
             const buf = new Uint8Array(await res.arrayBuffer());
+            try {
+              Object.defineProperty(buf, 'duration', {
+                value: async () => await vidhak.getDuration(buf),
+                enumerable: false,
+                configurable: true,
+                writable: true,
+              });
+            } catch {}
             window.vidhakStatus?.finishTask(id, 'Voiceover audio ready.');
             return buf;
           } catch (e) {
@@ -3635,6 +3695,60 @@
             window.vidhakStatus?.failTask(id, 'Voiceover synthesis failed');
             throw vErr;
           }
+        }
+      },
+
+      async getDuration(input, opts = {}) {
+        const fail = (msg) => new VidhakError('agent', 'getDuration', msg, {
+          userHint: 'Could not measure that media length. Pass a clip, TTS audio bytes, or a rendered filename.',
+        });
+        try {
+          if (input === null || input === undefined) {
+            throw fail('vidhak.getDuration() needs a clip, audio bytes, or a filename.');
+          }
+          if (typeof input === 'number') {
+            if (Number.isFinite(input) && input >= 0) return input;
+            throw fail('vidhak.getDuration() received a non-finite number.');
+          }
+          if (typeof input === 'string') {
+            const name = input.trim();
+            if (!name) throw fail('vidhak.getDuration() received an empty filename.');
+            if (name === 'INPUT_FILE' || (baseFile && (name === baseFile.name || name === 'input.' + getExt(baseFile.name)))) {
+              return await vidhak.getDuration(baseFile, opts);
+            }
+            try {
+              await ensureFFmpeg();
+            } catch {
+              throw fail(`Local render engine is not ready, so "${name}" cannot be measured. Render the file first, or pass the clip itself.`);
+            }
+            let data = null;
+            try {
+              data = await ffmpeg.readFile(name);
+            } catch {
+              throw fail(`"${name}" is not in the local render filesystem. Render or export it first.`);
+            }
+            const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+            return await vidhak.getDuration(bytes, opts);
+          }
+          if (typeof Blob !== 'undefined' && input instanceof Blob) {
+            const d = await probeMediaDuration(input);
+            if (Number.isFinite(d) && d > 0) return Number(d.toFixed(3));
+            throw fail('Could not decode that media to read its duration.');
+          }
+          if (input instanceof Uint8Array || input instanceof ArrayBuffer) {
+            const view = input instanceof Uint8Array ? input : new Uint8Array(input);
+            return await vidhak.getDuration(new Blob([view]), opts);
+          }
+          if (typeof input === 'object') {
+            if (typeof input.file === 'string') return await vidhak.getDuration(input.file, opts);
+            const known = Number(input.durationSec ?? input.duration ?? NaN);
+            if (Number.isFinite(known) && known > 0) return known;
+          }
+          throw fail('Unsupported input type for vidhak.getDuration().');
+        } catch (e) {
+          const vErr = e instanceof VidhakError ? e : classifyVidhakError(e, 'getDuration');
+          window.vidhakStatus?.failTask('vidhak-duration', 'Duration probe failed');
+          throw vErr;
         }
       },
 
@@ -4112,6 +4226,7 @@
         vErr.stderrTail ? `FFmpeg/stderr tail: ${vErr.stderrTail.slice(0, 400)}` : '',
         failedAction.code ? `Failed code:\n${String(failedAction.code).slice(0, 700)}` : `Failed ops: ${JSON.stringify(failedAction.ops || [])}`,
         'Return a fixed JSON action with type "vidhak" using ONLY valid vidhak SDK calls.',
+        'Valid duration calls: await vidhak.getDuration(clipOrAudioOrFilename) or await audio.duration() on a vidhak.tts() result. Never call .duration() on a number, string, or plain object, and never invent vidhak methods that are not documented.',
       ].filter(Boolean).join('\n');
 
       const res = await fetch('/ai-video-editor/api/chat', {
