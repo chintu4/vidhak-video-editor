@@ -3947,9 +3947,27 @@
       effect(name, opts = {}) {
         return { op: 'effect', name: String(name || 'clean').toLowerCase(), opts: opts || {} };
       },
+      reframeAndGrade(ratio = '9:16', effectName = 'cinema', fit = 'crop', intensity = 0.6) {
+        return [
+          { op: 'reframe', ratio, fit },
+          { op: 'effect', name: String(effectName || 'cinema').toLowerCase(), opts: { intensity } },
+        ];
+      },
+      polishAudio(lufs = -14, fadeSec = 0.4) {
+        return [
+          { op: 'loudnorm', lufs: Number(lufs) || -14 },
+          { op: 'fade', mode: 'both', sec: Math.max(0.1, Math.min(2.0, Number(fadeSec) || 0.4)) },
+        ];
+      },
+      captions(style = 'reels') {
+        return { op: 'captions', style: String(style || 'reels').toLowerCase() };
+      },
+      async autoDub(text, opts = {}) {
+        return await vidhak.tts(text, opts);
+      },
 
       pipe(clip, ops = []) {
-        const cleanOps = (Array.isArray(ops) ? ops : []).filter(Boolean);
+        const cleanOps = (Array.isArray(ops) ? ops.flat(Infinity) : []).filter(Boolean);
 
         async function detectHasAudioStream(fileObj, hasExternalAudio) {
           if (hasExternalAudio) return true;
@@ -4079,6 +4097,28 @@
               args.push('-c:a', 'aac');
               if (needAr48k) args.push('-ar', '48000');
             }
+            const capOp = cleanOps.find((o) => o.op === 'captions');
+            if (capOp && typeof buildWrappedSrt === 'function') {
+              const srtText = buildWrappedSrt();
+              if (srtText) {
+                const styleKey = capOp.style || 'reels';
+                const styleMap = {
+                  reels: "FontName=DejaVu Sans,FontSize=20,Bold=1,PrimaryColour=&H0000EAFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=26",
+                  white: "FontName=DejaVu Sans,FontSize=19,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=24",
+                  boxed: "FontName=DejaVu Sans,FontSize=18,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BackColour=&H99000000,BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginV=24",
+                };
+                const forceStyle = styleMap[styleKey] || styleMap.reels;
+                const subFilter = `subtitles=captions.srt:fontsdir=.:force_style='${forceStyle}'`;
+                const vfIdx = args.indexOf('-vf');
+                if (vfIdx !== -1 && args[vfIdx + 1]) {
+                  args[vfIdx + 1] = `${args[vfIdx + 1]},${subFilter}`;
+                } else {
+                  const iIdx = args.lastIndexOf('-i');
+                  const insertAt = iIdx !== -1 ? iIdx + 2 : args.length - 1;
+                  args.splice(insertAt, 0, '-vf', subFilter);
+                }
+              }
+            }
             args.push('-movflags', '+faststart', outName);
             return args;
           },
@@ -4125,6 +4165,20 @@
 
               await ffmpeg.writeFile(inName, await fetchFile(baseFile));
               if (audioName) await ffmpeg.writeFile(audioName, await fetchFile(muxOp.audio));
+              const hasCaptionsOp = cleanOps.some((o) => o.op === 'captions');
+              if (hasCaptionsOp && typeof buildWrappedSrt === 'function') {
+                const srtText = buildWrappedSrt();
+                if (srtText) {
+                  if (!cachedFontBytes) {
+                    const fontRes = await fetch('/ai-video-editor/font.ttf');
+                    if (fontRes.ok) cachedFontBytes = new Uint8Array(await fontRes.arrayBuffer());
+                  }
+                  if (cachedFontBytes) {
+                    await ffmpeg.writeFile('DejaVuSans-Bold.ttf', new Uint8Array(cachedFontBytes));
+                  }
+                  await ffmpeg.writeFile('captions.srt', new TextEncoder().encode(srtText));
+                }
+              }
 
               const args = this.compile(inName, outName, audioName, { hasAudio, fxMod });
               log(`[VIDHAK-PIPE] ffmpeg ${args.join(' ')}`);
