@@ -3660,6 +3660,14 @@
       cutSilences(clips) { return { op: 'stitch', clips: Array.isArray(clips) ? clips : [] }; },
       stitch(clips) { return { op: 'stitch', clips: Array.isArray(clips) ? clips : [] }; },
       muxAudio(audio) { return { op: 'muxAudio', audio }; },
+      fade(type = 'both', sec = 0.5) {
+        const d = Math.max(0.1, Math.min(3.0, Number(sec) || 0.5));
+        const mode = ['in', 'out', 'both'].includes(String(type)) ? String(type) : 'both';
+        return { op: 'fade', mode, sec: d };
+      },
+      effect(name, opts = {}) {
+        return { op: 'effect', name: String(name || 'clean').toLowerCase(), opts: opts || {} };
+      },
 
       pipe(clip, ops = []) {
         const cleanOps = (Array.isArray(ops) ? ops : []).filter(Boolean);
@@ -3734,6 +3742,8 @@
             const canProcessAudio = Boolean(hasAudio || audioName);
             const maxDur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : null;
 
+            const effDur = (trimStart !== null && trimEnd !== null) ? Math.max(0.5, trimEnd - trimStart) : maxDur;
+
             for (const o of cleanOps) {
               if (o.op === 'trim') {
                 trimStart = Math.max(0, Number(o.start) || 0);
@@ -3745,6 +3755,37 @@
               } else if (o.op === 'reframe') {
                 const rf = buildRatioFilter(o.ratio, o.fit || 'crop');
                 if (rf) vf.push(rf);
+              } else if (o.op === 'effect') {
+                const amt = Math.max(0.1, Math.min(1.0, Number(o.opts?.intensity ?? 0.6)));
+                if (o.name === 'bw' || o.name === 'grayscale' || o.name === 'noir') {
+                  vf.push('hue=s=0');
+                } else if (o.name === 'warm' || o.name === 'golden') {
+                  vf.push(`colorbalance=rs=${(0.12 * amt).toFixed(2)}:gs=${(0.04 * amt).toFixed(2)}:bs=${(-0.12 * amt).toFixed(2)}`);
+                } else if (o.name === 'cool' || o.name === 'cinema') {
+                  vf.push(`colorbalance=rs=${(-0.10 * amt).toFixed(2)}:gs=${(0.02 * amt).toFixed(2)}:bs=${(0.14 * amt).toFixed(2)}`);
+                } else if (o.name === 'vintage' || o.name === 'sepia') {
+                  vf.push('colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131');
+                } else if (o.name === 'vivid' || o.name === 'pop') {
+                  vf.push(`eq=contrast=${(1 + 0.2 * amt).toFixed(2)}:saturation=${(1 + 0.45 * amt).toFixed(2)}`);
+                } else if (o.name === 'blur' || o.name === 'soft') {
+                  const sigma = (1.5 + 4.5 * amt).toFixed(1);
+                  vf.push(`gblur=sigma=${sigma}`);
+                } else if (o.name === 'sharpen' || o.name === 'crisp') {
+                  vf.push('unsharp=5:5:0.8:5:5:0.0');
+                } else if (o.name === 'vignette') {
+                  vf.push('vignette=PI/4');
+                }
+              } else if (o.op === 'fade') {
+                const d = Math.max(0.1, Math.min(3.0, Number(o.sec) || 0.5));
+                if (o.mode === 'in' || o.mode === 'both') {
+                  vf.push(`fade=t=in:st=0:d=${d}`);
+                  if (canProcessAudio) af.push(`afade=t=in:st=0:d=${d}`);
+                }
+                if (o.mode === 'out' || o.mode === 'both') {
+                  const outStart = effDur && effDur > d + 0.1 ? Number((effDur - d).toFixed(2)) : 0;
+                  vf.push(`fade=t=out:st=${outStart}:d=${d}`);
+                  if (canProcessAudio) af.push(`afade=t=out:st=${outStart}:d=${d}`);
+                }
               } else if (o.op === 'speed') {
                 const r = Number(o.rate) || 1;
                 if (Math.abs(r - 1) > 0.001) {
