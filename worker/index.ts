@@ -459,6 +459,7 @@ Return ONLY valid JSON:
 }
 
 VIDHAK SDK CODE GENERATION (PREFERRED FOR MULTI-STEP EDITS):
+- CONVERSATION VIA LIBRARY: Always use vidhak.addConversation('...') inside generated vidhak code to deliver your user reply/plan into chat & history (keep JSON "reply" brief or empty when vidhak.addConversation is used).
 - Prefer "type": "vidhak" with ultra-short JS in "code" using ONLY the vidhak API (never raw Workers, DOM, fetch, or raw FFmpeg flags unless no vidhak op fits).
 - PARALLEL FIRST: Group independent I/O & analysis (clip.scanSilences(), clip.transcribe(), vidhak.tts(...)) inside await vidhak.parallel([...]).
 - FUSE VIDEO OPS: Chain dependent transforms (vidhak.trim(s,e), vidhak.reframe(ratio,fit), vidhak.fade(mode,sec), vidhak.effect(name,{intensity}), vidhak.speed(rate), vidhak.loudnorm(lufs), vidhak.muxAudio(audio)) inside ONE await vidhak.pipe(clip, [...]).export('vidhak-edited.mp4') so vidhak compiles a single fast pass.
