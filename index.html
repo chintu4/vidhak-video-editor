@@ -2491,6 +2491,35 @@
       return div;
     }
 
+    async function captureSegmentFrames(clips = []) {
+      if (!baseFile || !Array.isArray(clips) || clips.length === 0) return [];
+      const sdkRef = (typeof vidhak !== 'undefined') ? vidhak : window.vidhak;
+      if (typeof sdkRef?.captureCriticalFrames !== 'function') return [];
+      const cappedClips = clips.slice(0, 8);
+      const out = [];
+      for (let i = 0; i < cappedClips.length; i++) {
+        const seg = cappedClips[i];
+        const s = Math.max(0, Number(seg?.start ?? 0) || 0);
+        const e = Math.max(s + 0.1, Number(seg?.end ?? (s + 2)) || (s + 2));
+        const midSec = Number(((s + e) * 0.5).toFixed(2));
+        try {
+          const grabbed = await sdkRef.captureCriticalFrames([midSec], `check story segment ${i + 1} framing and scene`);
+          const frame = Array.isArray(grabbed) ? grabbed[0] : null;
+          if (frame && typeof frame.dataUrl === 'string' && frame.dataUrl.startsWith('data:image/jpeg;base64,')) {
+            out.push({
+              segmentIndex: i + 1,
+              startSec: Number(s.toFixed(2)),
+              endSec: Number(e.toFixed(2)),
+              timeSec: Number(frame.timeSec ?? midSec),
+              note: String(seg?.note || '').slice(0, 80),
+              dataUrl: frame.dataUrl,
+            });
+          }
+        } catch {}
+      }
+      return out;
+    }
+
     async function sendChat(promptText, directiveText = '') {
       const text = promptText.trim();
       if (!text || isBusy) return;
@@ -2538,6 +2567,7 @@
           )
         );
         const sdkRef = (typeof vidhak !== 'undefined') ? vidhak : window.vidhak;
+        let segmentFrames = [];
         if (needsMissionVision && typeof sdkRef?.captureCriticalFrames === 'function') {
           const dur = Number(videoPlayer.duration || 0);
           const probes = dur > 0 ? [Number((dur * 0.2).toFixed(2)), Number((dur * 0.6).toFixed(2))] : [0];
@@ -2546,6 +2576,16 @@
             .slice(0, 2)
             .filter((f) => typeof f?.dataUrl === 'string' && f.dataUrl.startsWith('data:image/jpeg;base64,'))
             .map((f) => ({ timeSec: Number(f.timeSec || 0), dataUrl: f.dataUrl }));
+
+          const candidateClips = Array.isArray(lastScanReport?.suggestedKeepClips) && lastScanReport.suggestedKeepClips.length > 0
+            ? lastScanReport.suggestedKeepClips
+            : (Array.isArray(transcriptData?.segments) && transcriptData.segments.length > 0 ? transcriptData.segments : []);
+          if (/story|narrat|voiceover|script|scene|beat/.test(text.toLowerCase()) && candidateClips.length > 1) {
+            segmentFrames = await captureSegmentFrames(candidateClips);
+          }
+        }
+        if (segmentFrames.length > 0) {
+          videoContext.segmentFrames = segmentFrames;
         }
 
         log(`[CHAT] POST /ai-video-editor/api/chat${visionFrames.length ? ` (+${visionFrames.length} critical frame(s))` : ''}`);
@@ -3981,6 +4021,137 @@
       captions(style = 'reels') {
         return { op: 'captions', style: String(style || 'reels').toLowerCase() };
       },
+      async narrateSegments(segments = [], opts = {}) {
+        if (!Array.isArray(segments) || segments.length === 0) {
+          throw new VidhakError('agent', 'narrateSegments', 'narrateSegments() requires a non-empty array of { startSec, endSec, text } segments.');
+        }
+        const voice = opts.voice || $('ttsVoiceSelect')?.value || 'troy';
+        const lang = opts.lang || opts.language || $('targetLangSelect')?.value || 'English';
+        const id = 'vidhak-narrate-segments';
+        window.vidhakStatus?.upsertTask(id, `Narrating ${segments.length} segments`, 'Fitting each voiceover line to its slot...', 18);
+
+        await ensureFFmpeg();
+        const partWavNames = [];
+        const concatEntries = [];
+
+        try {
+          for (let i = 0; i < segments.length; i++) {
+            const seg = segments[i] || {};
+            const rawStart = Number(seg.startSec ?? seg.start ?? 0);
+            const rawEnd = Number(seg.endSec ?? seg.end ?? NaN);
+            const slotDur = (Number.isFinite(rawStart) && Number.isFinite(rawEnd) && rawEnd > rawStart)
+              ? Number((rawEnd - rawStart).toFixed(3))
+              : Math.max(0.5, Number(seg.durationSec ?? seg.duration ?? 3) || 3);
+            const lineText = String(seg.text ?? seg.narration ?? seg.line ?? '').trim();
+            if (!lineText) {
+              throw new VidhakError('agent', 'narrateSegments', `Segment ${i + 1} is missing non-empty text.`);
+            }
+
+            window.vidhakStatus?.upsertTask(
+              id,
+              `Narrating segment ${i + 1}/${segments.length}`,
+              `Slot ${slotDur.toFixed(1)}s · ${lineText.slice(0, 48)}`,
+              20 + Math.round(((i + 0.5) / segments.length) * 60)
+            );
+
+            const ttsBuf = await vidhak.tts(lineText, { voice, lang });
+            if (!ttsBuf || ttsBuf.byteLength === 0) {
+              throw new VidhakError('transient', 'narrateSegments', `Empty TTS audio returned for segment ${i + 1}.`);
+            }
+
+            const rawSegFile = `seg_raw_${i}.wav`;
+            const fittedSegFile = `seg_fit_${i}.wav`;
+            partWavNames.push(rawSegFile, fittedSegFile);
+            await safeDelete(rawSegFile);
+            await safeDelete(fittedSegFile);
+            await ffmpeg.writeFile(rawSegFile, ttsBuf);
+
+            let spokenDur = NaN;
+            try {
+              spokenDur = await vidhak.getDuration(ttsBuf);
+            } catch {}
+
+            let fitArgs;
+            if (Number.isFinite(spokenDur) && spokenDur > 0 && Math.abs(spokenDur - slotDur) > 0.15) {
+              if (spokenDur > slotDur) {
+                const ratio = spokenDur / slotDur;
+                if (ratio <= 2.0) {
+                  const atempoChain = buildAtempoChain(ratio);
+                  fitArgs = [
+                    '-i', rawSegFile,
+                    '-af', `${atempoChain},apad=pad_dur=${slotDur.toFixed(3)},atrim=0:${slotDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo`,
+                    '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
+                    fittedSegFile,
+                  ];
+                } else {
+                  fitArgs = [
+                    '-i', rawSegFile,
+                    '-af', `atrim=0:${slotDur.toFixed(3)},apad=pad_dur=${slotDur.toFixed(3)},atrim=0:${slotDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo`,
+                    '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
+                    fittedSegFile,
+                  ];
+                }
+              } else {
+                fitArgs = [
+                  '-i', rawSegFile,
+                  '-af', `apad=pad_dur=${slotDur.toFixed(3)},atrim=0:${slotDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo`,
+                  '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
+                  fittedSegFile,
+                ];
+              }
+            } else {
+              fitArgs = [
+                '-i', rawSegFile,
+                '-af', `apad=pad_dur=${slotDur.toFixed(3)},atrim=0:${slotDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo`,
+                '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
+                fittedSegFile,
+              ];
+            }
+
+            const fitCode = await ffmpeg.exec(fitArgs);
+            if (fitCode !== 0) {
+              throw new VidhakError('transient', 'narrateSegments', `Failed fitting segment ${i + 1} audio to ${slotDur.toFixed(2)}s slot.`);
+            }
+            concatEntries.push(`file '${fittedSegFile}'`);
+          }
+
+          const listFile = 'narrate_segments_list.txt';
+          const outWav = 'narrate_segments_merged.wav';
+          await safeDelete(listFile);
+          await safeDelete(outWav);
+          await ffmpeg.writeFile(listFile, new TextEncoder().encode(concatEntries.join('\n')));
+          const joinCode = await ffmpeg.exec([
+            '-f', 'concat', '-safe', '0', '-i', listFile,
+            '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
+            outWav,
+          ]);
+          if (joinCode !== 0) {
+            throw new VidhakError('transient', 'narrateSegments', 'Failed concatenating per-segment narration tracks.');
+          }
+          const mergedBytes = await ffmpeg.readFile(outWav);
+          const buf = mergedBytes instanceof Uint8Array ? mergedBytes : new Uint8Array(mergedBytes);
+          try {
+            Object.defineProperty(buf, 'duration', {
+              value: async () => await vidhak.getDuration(buf),
+              enumerable: false,
+              configurable: true,
+              writable: true,
+            });
+          } catch {}
+          await safeDelete(listFile);
+          await safeDelete(outWav);
+          window.vidhakStatus?.finishTask(id, `Aligned ${segments.length} narration segments.`);
+          return buf;
+        } catch (err) {
+          window.vidhakStatus?.failTask(id, 'Segment narration failed');
+          throw err instanceof VidhakError ? err : classifyVidhakError(err, 'narrateSegments');
+        } finally {
+          for (const fname of partWavNames) {
+            await safeDelete(fname);
+          }
+        }
+      },
+
       async autoDub(text, opts = {}) {
         return await vidhak.tts(text, opts);
       },
