@@ -1291,8 +1291,9 @@
         activeAbort.abort(new Error('Cancelled by user'));
         activeAbort = null;
       }
-      if (!ffmpegReady) ffmpeg.terminate();
-      log('[UI] Operation cancelled by user.');
+      try { ffmpeg.terminate(); } catch {}
+      ffmpegReady = false;
+      log('[UI] Operation cancelled by user and render worker reset.');
       setBusy(false);
     });
 
@@ -3868,7 +3869,6 @@
               resolve(Boolean(val));
             };
 
-    window.vidhak = vidhak;
             const timer = setTimeout(() => cleanupAndResolve(true), 2500);
             try {
               objUrl = URL.createObjectURL(fileObj);
@@ -4299,9 +4299,9 @@
         const code = String(action.code || '').trim();
         if (!code) throw new VidhakError('agent', 'parse', 'Empty vidhak pipeline.');
 
-        const blocked = /\b(window|document|globalThis|self|fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|cookie|eval|Function|import|Worker|SharedWorker)\b/;
+        const blocked = /\b(window|document|globalThis|self|top|parent|frames|navigator|location|fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|cookie|eval|Function|constructor|prototype|__proto__|this|Worker|SharedWorker)\b/;
         if (blocked.test(code)) {
-          throw new VidhakError('agent', 'sandbox', 'Blocked unsafe identifier in generated vidhak script.');
+          throw new VidhakError('agent', 'sandbox', 'Blocked unsafe identifier or property in generated vidhak script.');
         }
 
         const compiledCode = compileVidhakStatusComments(code);
