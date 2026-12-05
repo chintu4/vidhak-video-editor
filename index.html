@@ -2128,6 +2128,19 @@
       if (!baseFile || !dubFile || isBusy) return;
       const vIn = `video_in.${getExt(baseFile.name)}`;
       const aIn = `dub_in.${getExt(dubFile.name)}`;
+      const activeDur = (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0)
+        ? Number(videoPlayer.duration.toFixed(2))
+        : null;
+      const muxArgs = [
+        '-i', vIn, '-i', aIn,
+        '-map', '0:v:0', '-map', '1:a:0',
+        '-c:v', 'copy', '-c:a', 'aac', '-ar', '44100', '-ac', '2',
+      ];
+      if (activeDur) {
+        muxArgs.push('-t', String(activeDur));
+      }
+      muxArgs.push('-shortest', '-movflags', '+faststart', 'dubbed.mp4');
+
       setBusy(true, 'Applying voiceover track...', 'Muxing audio with video locally...', 15);
       try {
         await ensureFFmpeg();
@@ -2136,12 +2149,10 @@
         await safeDelete('dubbed.mp4');
         await ffmpeg.writeFile(vIn, await fetchFile(baseFile));
         await ffmpeg.writeFile(aIn, await fetchFile(dubFile));
-        const code = await ffmpeg.exec([
-          '-i', vIn, '-i', aIn,
-          '-map', '0:v:0', '-map', '1:a:0',
-          '-c:v', 'copy', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-shortest',
-          '-movflags', '+faststart', 'dubbed.mp4'
-        ]);
+        if (activeDur) {
+          log(`[DUB] Capping mux output to active clip duration (${activeDur}s)`);
+        }
+        const code = await ffmpeg.exec(muxArgs);
         if (code !== 0) throw new Error(`Audio mux exited with code ${code}`);
         const outData = await ffmpeg.readFile('dubbed.mp4');
         presentEditedVideo(new Blob([outData], { type: 'video/mp4' }), 'vidhak-dubbed.mp4', 'Voiceover applied — playing in Edited Preview.');
