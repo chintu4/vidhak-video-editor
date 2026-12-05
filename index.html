@@ -747,10 +747,8 @@
               <span style="font-size:12px;color:var(--dim)">Ratio:</span>
               <div class="ratio-pills" id="ratioPills">
                 <button class="ratio-btn active" type="button" data-ratio="original">Original</button>
-                <button class="ratio-btn" type="button" data-ratio="9:16">9:16</button>
-                <button class="ratio-btn" type="button" data-ratio="16:9">16:9</button>
-                <button class="ratio-btn" type="button" data-ratio="1:1">1:1</button>
-                <button class="ratio-btn" type="button" data-ratio="4:5">4:5</button>
+                <button class="ratio-btn" type="button" data-ratio="9:16">9:16 Shorts</button>
+                <button class="ratio-btn" type="button" data-ratio="16:9">16:9 YouTube</button>
               </div>
               <div class="time-pill">
                 <span>Fit</span>
@@ -765,7 +763,6 @@
                   <option value="0.75">0.75x</option>
                   <option value="1" selected>1.0x</option>
                   <option value="1.25">1.25x</option>
-                  <option value="1.5">1.5x</option>
                 </select>
               </div>
               <label class="time-pill" style="cursor:pointer" title="Normalize output loudness around -14 LUFS via FFmpeg loudnorm">
@@ -839,25 +836,11 @@
                 <span>Language</span>
                 <select id="targetLangSelect" aria-label="Target Language">
                   <option value="English">English</option>
-                  <option value="Hindi">Hindi (हिन्दी)</option>
-                  <option value="Telugu">Telugu (తెలుగు)</option>
-                  <option value="Tamil">Tamil (தமிழ்)</option>
-                  <option value="Kannada">Kannada (ಕನ್ನಡ)</option>
-                  <option value="Malayalam">Malayalam (മലയാളം)</option>
-                  <option value="Bengali">Bengali (বাংলা)</option>
-                  <option value="Marathi">Marathi (मराठी)</option>
-                  <option value="Spanish">Spanish (Español)</option>
-                  <option value="French">French (Français)</option>
-                  <option value="German">German (Deutsch)</option>
-                  <option value="Portuguese">Portuguese (Português)</option>
-                  <option value="Arabic">Arabic (العربية)</option>
-                  <option value="Japanese">Japanese (日本語)</option>
-                  <option value="Korean">Korean (한국어)</option>
-                  <option value="Indonesian">Indonesian (Bahasa)</option>
-                  <option value="Vietnamese">Vietnamese (Tiếng Việt)</option>
-                  <option value="Turkish">Turkish (Türkçe)</option>
-                  <option value="Russian">Russian (Русский)</option>
-                  <option value="Italian">Italian (Italiano)</option>
+                  <option value="Hindi">Hindi</option>
+                  <option value="Telugu">Telugu</option>
+                  <option value="Tamil">Tamil</option>
+                  <option value="Spanish">Spanish</option>
+                  <option value="Arabic">Arabic</option>
                 </select>
               </div>
               <button class="btn" id="translateScriptBtn" type="button">Translate Script</button>
@@ -895,9 +878,8 @@
             <button class="btn" id="downloadTxtBtn" type="button" style="padding:5px 10px;font-size:11.5px">Download .TXT</button>
             <button class="btn" id="downloadSrtBtn" type="button" style="padding:5px 10px;font-size:11.5px">Download .SRT</button>
             <select id="captionStyle" aria-label="Caption style" style="background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:11.5px">
-              <option value="reels">Bold Yellow (Reels)</option>
-              <option value="white">Classic White</option>
-              <option value="boxed">Boxed Dark</option>
+              <option value="reels">Bold Yellow</option>
+              <option value="white">Clean White</option>
             </select>
             <button class="btn btn--amber" id="burnCaptionsBtn" type="button" style="padding:5px 11px;font-size:11.5px">Burn Captions</button>
           </div>
@@ -937,8 +919,6 @@
 
       <div class="chips" id="promptChips">
         <button class="chip" type="button" data-prompt="Cut out silent or dead-air parts and stitch the speaking parts smoothly.">Cut silences</button>
-        <button class="chip" type="button" data-prompt="Rearrange the best moments into a clear story arc (Hook -> Context -> Key Point -> Takeaway) and export.">Build story arc</button>
-        <button class="chip" type="button" data-prompt="Write a synced voiceover/dubbing script with timestamps based on this video's content.">Voiceover script</button>
         <button class="chip" type="button" data-prompt="Convert to 9:16 vertical for Shorts/Reels.">9:16 Vertical</button>
       </div>
 
@@ -2615,9 +2595,10 @@
         suggestedKeepClips: keepClips,
       };
 
-      scanMeta.textContent = `${suggestions.length} actions ready`;
+      const topSuggestions = suggestions.slice(0, 2);
+      scanMeta.textContent = `${topSuggestions.length} recommended`;
       scanList.innerHTML = '';
-      for (const item of suggestions) {
+      for (const item of topSuggestions) {
         const row = document.createElement('div');
         row.className = 'scan-item';
 
