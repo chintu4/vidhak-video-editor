@@ -1740,28 +1740,104 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
       return found.size > 0 ? Array.from(found).join(',') : null;
     }
 
-    async function parseContainerVideoCodec(fileObj, containerHint = 'unknown') {
-      if (!fileObj || typeof fileObj.slice !== 'function') return null;
+    function estimateMp4FpsFromHeader(bytes) {
+      if (!bytes || bytes.byteLength < 16) return null;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const len = bytes.byteLength;
+      let timescale = null;
+      let sampleCount = null;
+      let trackDurationUnits = null;
+
+      function walkBoxes(start, end, depth = 0) {
+        if (depth > 10 || end - start < 8) return;
+        let pos = start;
+        while (pos + 8 <= end) {
+          let size = view.getUint32(pos, false);
+          const type = String.fromCharCode(
+            bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]
+          );
+          let headerSize = 8;
+          if (size === 1) {
+            if (pos + 16 > end) break;
+            const hi = view.getUint32(pos + 8, false);
+            const lo = view.getUint32(pos + 12, false);
+            size = hi * 4294967296 + lo;
+            headerSize = 16;
+          } else if (size === 0) {
+            size = end - pos;
+          }
+          if (!Number.isFinite(size) || size < headerSize || pos + size > end) break;
+          const bodyStart = pos + headerSize;
+          const bodyEnd = pos + size;
+
+          if (type === 'mdhd' && bodyStart + 24 <= bodyEnd) {
+            const ver = bytes[bodyStart];
+            if (ver === 0 && bodyStart + 20 <= bodyEnd) {
+              const ts = view.getUint32(bodyStart + 12, false);
+              const dur = view.getUint32(bodyStart + 16, false);
+              if (ts > 0 && dur > 0) {
+                timescale = ts;
+                trackDurationUnits = dur;
+              }
+            } else if (ver === 1 && bodyStart + 32 <= bodyEnd) {
+              const ts = view.getUint32(bodyStart + 20, false);
+              const durHi = view.getUint32(bodyStart + 24, false);
+              const durLo = view.getUint32(bodyStart + 28, false);
+              const dur = durHi * 4294967296 + durLo;
+              if (ts > 0 && dur > 0) {
+                timescale = ts;
+                trackDurationUnits = dur;
+              }
+            }
+          } else if (type === 'stsz' && bodyStart + 12 <= bodyEnd) {
+            const count = view.getUint32(bodyStart + 8, false);
+            if (count > 0 && count < 5000000) {
+              sampleCount = count;
+            }
+          } else if (MP4_CONTAINER_BOXES.has(type)) {
+            const innerOffset = type === 'meta' ? 4 : 0;
+            walkBoxes(bodyStart + innerOffset, bodyEnd, depth + 1);
+          }
+          pos = bodyEnd;
+        }
+      }
+
+      walkBoxes(0, len, 0);
+      if (timescale && sampleCount && trackDurationUnits) {
+        const trackSec = trackDurationUnits / timescale;
+        if (trackSec > 0.05) {
+          const fpsEstimate = Number((sampleCount / trackSec).toFixed(2));
+          if (Number.isFinite(fpsEstimate) && fpsEstimate >= 1 && fpsEstimate <= 240) {
+            return fpsEstimate;
+          }
+        }
+      }
+      return null;
+    }
+
+    async function parseContainerMediaInfo(fileObj, containerHint = 'unknown') {
+      if (!fileObj || typeof fileObj.slice !== 'function') return { codec: null, headerFps: null };
       const totalSize = Number(fileObj.size || 0);
-      if (totalSize <= 0) return null;
+      if (totalSize <= 0) return { codec: null, headerFps: null };
       const sliceBytes = 524288;
+      let codec = null;
+      let headerFps = null;
       try {
         const headBuf = new Uint8Array(await fileObj.slice(0, Math.min(totalSize, sliceBytes)).arrayBuffer());
         if (containerHint === 'webm' || containerHint === 'mkv') {
-          const webmCodec = scanWebmCodecId(headBuf);
-          if (webmCodec) return webmCodec;
+          codec = scanWebmCodecId(headBuf);
         }
-        const mp4HeadCodec = scanMp4SampleEntries(headBuf);
-        if (mp4HeadCodec) return mp4HeadCodec;
+        if (!codec) codec = scanMp4SampleEntries(headBuf);
+        headerFps = estimateMp4FpsFromHeader(headBuf);
 
-        if (totalSize > sliceBytes) {
+        if ((!codec || !headerFps) && totalSize > sliceBytes) {
           const tailStart = Math.max(0, totalSize - sliceBytes);
           const tailBuf = new Uint8Array(await fileObj.slice(tailStart, totalSize).arrayBuffer());
-          const mp4TailCodec = scanMp4SampleEntries(tailBuf);
-          if (mp4TailCodec) return mp4TailCodec;
+          if (!codec) codec = scanMp4SampleEntries(tailBuf);
+          if (!headerFps) headerFps = estimateMp4FpsFromHeader(tailBuf);
         }
       } catch {}
-      return null;
+      return { codec, headerFps };
     }
 
     function detectContainerAndCodecHint(fileObj) {
@@ -1854,14 +1930,16 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
         ? (log('[WARN] detectHasAudioStream is not available at module scope; defaulting hasAudio=true.'), Promise.resolve(true))
         : Promise.resolve().then(() => detectHasAudioStream(fileObj, false)).then((v) => Boolean(v)).catch(() => true);
       const fpsPromise = Promise.resolve().then(() => sampleVideoFpsViaRvfc(videoPlayer, 10, 900)).catch(() => null);
-      const codecPromise = Promise.resolve().then(() => parseContainerVideoCodec(fileObj, container)).catch(() => null);
+      const containerInfoPromise = Promise.resolve()
+        .then(() => parseContainerMediaInfo(fileObj, container))
+        .catch(() => ({ codec: null, headerFps: null }));
 
       const capPromise = new Promise((resolve) => {
         setTimeout(() => resolve({ timedOut: true }), 2000);
       });
 
-      const probesPromise = Promise.all([durationPromise, audioPromise, fpsPromise, codecPromise]).then(
-        ([dur, aud, frameRate, parsedCodec]) => ({ timedOut: false, dur, aud, frameRate, parsedCodec })
+      const probesPromise = Promise.all([durationPromise, audioPromise, fpsPromise, containerInfoPromise]).then(
+        ([dur, aud, frameRate, cInfo]) => ({ timedOut: false, dur, aud, frameRate, cInfo })
       );
 
       const raced = await Promise.race([probesPromise, capPromise]);
@@ -1873,8 +1951,8 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
       if (raced && !raced.timedOut) {
         durationSec = raced.dur;
         hasAudio = raced.aud;
-        fps = raced.frameRate;
-        if (raced.parsedCodec) resolvedCodec = raced.parsedCodec;
+        fps = raced.frameRate ?? raced.cInfo?.headerFps ?? null;
+        if (raced.cInfo?.codec) resolvedCodec = raced.cInfo.codec;
       } else {
         if (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0) {
           durationSec = Number(videoPlayer.duration);
@@ -1883,12 +1961,12 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
           durationPromise.catch(() => NaN),
           audioPromise.catch(() => true),
           fpsPromise.catch(() => null),
-          codecPromise.catch(() => null),
+          containerInfoPromise.catch(() => ({ codec: null, headerFps: null })),
         ]);
         if (!Number.isFinite(durationSec) || durationSec <= 0) durationSec = partial[0];
         hasAudio = partial[1];
-        fps = partial[2];
-        if (partial[3]) resolvedCodec = partial[3];
+        fps = partial[2] ?? partial[3]?.headerFps ?? null;
+        if (partial[3]?.codec) resolvedCodec = partial[3].codec;
       }
 
       const width = Number(videoPlayer?.videoWidth || 0) || null;
