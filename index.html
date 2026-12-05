@@ -2473,6 +2473,192 @@
       };
       window.speechSynthesis.speak(utter);
     });
+
+    // WebMCP (navigator.modelContext / document.modelContext) progressive tool registration
+    const vidhakWebMcpTools = [
+      {
+        name: 'get_editor_state',
+        description: 'Inspect currently loaded video metadata, aspect ratio, trim range, scan results, and transcript availability.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { readOnlyHint: true },
+        execute: async () => {
+          return {
+            content: [{
+              type: 'text',
+              text: JSON.stringify({
+                videoLoaded: Boolean(baseFile),
+                fileName: baseFile?.name || null,
+                durationSec: Number.isFinite(videoPlayer.duration) ? Number(videoPlayer.duration.toFixed(2)) : 0,
+                width: videoPlayer.videoWidth || 0,
+                height: videoPlayer.videoHeight || 0,
+                selectedRatio,
+                fitMode: $('fitMode')?.value || 'crop',
+                startSec: parseFloat($('startSec')?.value) || 0,
+                endSec: parseFloat($('endSec')?.value) || 0,
+                activeTab,
+                hasEditedPreview: Boolean(editedBlob),
+                hasTranscript: Boolean(transcriptData?.text),
+                autoScan: lastScanReport || null,
+              }, null, 2),
+            }],
+          };
+        },
+      },
+      {
+        name: 'load_sample_video',
+        description: 'Load the built-in sample video clip into the editor stage without waiting for WebAssembly initialization.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        execute: async () => {
+          if (!baseFile) {
+            $('sampleBtn')?.click();
+            await new Promise((r) => setTimeout(r, 400));
+          }
+          return {
+            content: [{ type: 'text', text: `Loaded sample video: ${baseFile?.name || 'vidhak-sample.mp4'}` }],
+          };
+        },
+      },
+      {
+        name: 'trim_and_reframe_video',
+        description: 'Trim start/end timestamps and optionally reframe aspect ratio (original, 9:16, 16:9, 1:1, 4:5) locally via ffmpeg.wasm.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            startSec: { type: 'number', description: 'Start time in seconds' },
+            endSec: { type: 'number', description: 'End time in seconds' },
+            aspectRatio: { type: 'string', enum: ['original', '9:16', '16:9', '1:1', '4:5'], description: 'Target aspect ratio' },
+            fitMode: { type: 'string', enum: ['crop', 'pad'], description: 'Crop fill or letterbox pad' },
+          },
+          additionalProperties: false,
+        },
+        execute: async (args = {}) => {
+          if (!baseFile) {
+            $('sampleBtn')?.click();
+            await new Promise((r) => setTimeout(r, 400));
+          }
+          if (typeof args.startSec === 'number') $('startSec').value = String(args.startSec);
+          if (typeof args.endSec === 'number') $('endSec').value = String(args.endSec);
+          if (args.aspectRatio) {
+            selectedRatio = args.aspectRatio;
+            document.querySelectorAll('#ratioPills .ratio-btn').forEach((b) => {
+              b.classList.toggle('active', b.dataset.ratio === args.aspectRatio);
+            });
+          }
+          if (args.fitMode && $('fitMode')) $('fitMode').value = args.fitMode;
+          syncScrubberUI();
+          $('trimBtn')?.click();
+          return {
+            content: [{ type: 'text', text: `Queued trim (${$('startSec').value}s–${$('endSec').value}s) at ratio ${selectedRatio}` }],
+          };
+        },
+      },
+      {
+        name: 'stitch_story_clips',
+        description: 'Cut and stitch multiple ordered time-range clips into a single edited video locally.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            label: { type: 'string', description: 'Short label for the stitched story' },
+            clips: {
+              type: 'array',
+              minItems: 1,
+              items: {
+                type: 'object',
+                required: ['start', 'end'],
+                properties: {
+                  start: { type: 'number' },
+                  end: { type: 'number' },
+                  note: { type: 'string' },
+                },
+              },
+            },
+          },
+          required: ['clips'],
+        },
+        execute: async (args = {}) => {
+          if (!baseFile) {
+            $('sampleBtn')?.click();
+            await new Promise((r) => setTimeout(r, 400));
+          }
+          await runStoryClips({ label: args.label || 'WebMCP Stitch', clips: args.clips });
+          return { content: [{ type: 'text', text: `Stitched ${(args.clips || []).length} clip(s) into Edited Preview.` }] };
+        },
+      },
+      {
+        name: 'transcribe_and_burn_captions',
+        description: 'Transcribe the loaded video audio into text/SRT and optionally burn styled captions onto the video.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            burnCaptions: { type: 'boolean', description: 'Whether to burn captions onto the video after transcription' },
+            captionStyle: { type: 'string', enum: ['reels', 'white', 'boxed'], description: 'Caption visual style' },
+          },
+          additionalProperties: false,
+        },
+        execute: async (args = {}) => {
+          if (!baseFile) {
+            $('sampleBtn')?.click();
+            await new Promise((r) => setTimeout(r, 400));
+          }
+          if (args.captionStyle && $('captionStyle')) $('captionStyle').value = args.captionStyle;
+          $('transcribeBtn')?.click();
+          if (args.burnCaptions) {
+            log('[WEBMCP] Caption burn requested; click Burn Captions once transcript finishes.');
+          }
+          return { content: [{ type: 'text', text: 'Started audio transcription.' }] };
+        },
+      },
+      {
+        name: 'ask_edit_copilot',
+        description: 'Send a natural-language editing or multilingual script prompt to the AI Edit Copilot.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            prompt: { type: 'string', description: 'Instruction or question for the AI Edit Copilot' },
+          },
+          required: ['prompt'],
+        },
+        execute: async (args = {}) => {
+          if (!args.prompt) throw new Error('prompt is required');
+          await sendChat(String(args.prompt));
+          return { content: [{ type: 'text', text: `Sent prompt to AI Edit Copilot: ${args.prompt}` }] };
+        },
+      },
+    ];
+
+    function registerWebMcpTools() {
+      const contexts = [navigator.modelContext, document.modelContext].filter(
+        (ctx, i, arr) => ctx && typeof ctx.registerTool === 'function' && arr.indexOf(ctx) === i
+      );
+      let registeredCount = 0;
+      for (const ctx of contexts) {
+        for (const tool of vidhakWebMcpTools) {
+          try {
+            ctx.registerTool(tool);
+            registeredCount += 1;
+          } catch (err) {
+            log(`[WEBMCP] Tool registration note (${tool.name}): ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      }
+      window.vidhakWebMCP = {
+        supported: contexts.length > 0,
+        registeredCount,
+        listTools: () => vidhakWebMcpTools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+        callTool: async (name, input = {}) => {
+          const found = vidhakWebMcpTools.find((t) => t.name === name);
+          if (!found) throw new Error(`Unknown WebMCP tool: ${name}`);
+          return found.execute(input);
+        },
+      };
+      if (contexts.length > 0) {
+        log(`[WEBMCP] Registered ${vidhakWebMcpTools.length} tools on browser modelContext.`);
+      } else {
+        log('[WEBMCP] Browser navigator/document.modelContext not active in this client; fallback bridge exposed on window.vidhakWebMCP.');
+      }
+    }
+
+    registerWebMcpTools();
   </script>
 </body>
 </html>
