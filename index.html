@@ -2336,8 +2336,13 @@
         const sumTag = data.summarized ? ' [auto-summarized older turns]' : '';
         log(`[CHAT] HTTP ${res.status} OK (${data.model || 'groq'}${tokInfo})${sumTag}`);
         thinkingEl.remove();
-        chatHistory.push({ role: 'assistant', content: reply });
-        appendMessage('ai', reply, data.action || null, data.voiceoverText || null);
+        const codeHasAddConv = Boolean(data?.action?.type === 'vidhak' && typeof data?.action?.code === 'string' && /vidhak\.addConversation\s*\(/.test(data.action.code));
+        if (!codeHasAddConv) {
+          chatHistory.push({ role: 'assistant', content: reply });
+          appendMessage('ai', reply, data.action || null, data.voiceoverText || null);
+        } else if (data.action) {
+          appendMessage('ai', '', data.action, data.voiceoverText || null);
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`[ERR] Copilot network/client error: ${msg}`);
@@ -3561,6 +3566,15 @@
         if (!clean) return;
         window.vidhakStatus?.upsertTask('vidhak-sdk', clean, 'Live step', null);
         log(`[STEP] ${clean}`);
+      },
+      addConversation(text) {
+        const clean = String(text ?? '').trim();
+        if (!clean) return;
+        const last = chatHistory[chatHistory.length - 1];
+        if (!last || last.role !== 'assistant' || last.content !== clean) {
+          chatHistory.push({ role: 'assistant', content: clean });
+          appendMessage('ai', clean);
+        }
       },
       open(file = 'INPUT_FILE') {
         return {
