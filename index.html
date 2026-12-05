@@ -4027,37 +4027,67 @@
         }
         const voice = opts.voice || $('ttsVoiceSelect')?.value || 'troy';
         const lang = opts.lang || opts.language || $('targetLangSelect')?.value || 'English';
+        const concurrency = Math.max(1, Math.min(4, Number(opts.concurrency) || 3));
         const id = 'vidhak-narrate-segments';
-        window.vidhakStatus?.upsertTask(id, `Narrating ${segments.length} segments`, 'Fitting each voiceover line to its slot...', 18);
+        window.vidhakStatus?.upsertTask(id, `Narrating ${segments.length} segments`, `Synthesizing up to ${concurrency} lines in parallel...`, 18);
+
+        const prepared = segments.map((seg, i) => {
+          const sObj = seg || {};
+          const rawStart = Number(sObj.startSec ?? sObj.start ?? 0);
+          const rawEnd = Number(sObj.endSec ?? sObj.end ?? NaN);
+          const slotDur = (Number.isFinite(rawStart) && Number.isFinite(rawEnd) && rawEnd > rawStart)
+            ? Number((rawEnd - rawStart).toFixed(3))
+            : Math.max(0.5, Number(sObj.durationSec ?? sObj.duration ?? 3) || 3);
+          const lineText = String(sObj.text ?? sObj.narration ?? sObj.line ?? '').trim();
+          if (!lineText) {
+            throw new VidhakError('agent', 'narrateSegments', `Segment ${i + 1} is missing non-empty text.`);
+          }
+          return { index: i, slotDur, lineText };
+        });
 
         await ensureFFmpeg();
         const partWavNames = [];
         const concatEntries = [];
 
         try {
-          for (let i = 0; i < segments.length; i++) {
-            const seg = segments[i] || {};
-            const rawStart = Number(seg.startSec ?? seg.start ?? 0);
-            const rawEnd = Number(seg.endSec ?? seg.end ?? NaN);
-            const slotDur = (Number.isFinite(rawStart) && Number.isFinite(rawEnd) && rawEnd > rawStart)
-              ? Number((rawEnd - rawStart).toFixed(3))
-              : Math.max(0.5, Number(seg.durationSec ?? seg.duration ?? 3) || 3);
-            const lineText = String(seg.text ?? seg.narration ?? seg.line ?? '').trim();
-            if (!lineText) {
-              throw new VidhakError('agent', 'narrateSegments', `Segment ${i + 1} is missing non-empty text.`);
-            }
+          // Bounded parallel TTS synthesis across segments
+          const synthResults = new Array(prepared.length);
+          let nextIdx = 0;
+          let completedSynth = 0;
+          const workerCount = Math.min(concurrency, prepared.length);
 
+          async function runTtsWorker() {
+            while (true) {
+              const current = nextIdx++;
+              if (current >= prepared.length) return;
+              const item = prepared[current];
+              const ttsBuf = await vidhak.tts(item.lineText, { voice, lang });
+              if (!ttsBuf || ttsBuf.byteLength === 0) {
+                throw new VidhakError('transient', 'narrateSegments', `Empty TTS audio returned for segment ${item.index + 1}.`);
+              }
+              synthResults[current] = ttsBuf;
+              completedSynth++;
+              window.vidhakStatus?.upsertTask(
+                id,
+                `Synthesized ${completedSynth}/${prepared.length} voiceover lines`,
+                `Slot ${item.slotDur.toFixed(1)}s · ${item.lineText.slice(0, 48)}`,
+                18 + Math.round((completedSynth / prepared.length) * 32)
+              );
+            }
+          }
+
+          await Promise.all(Array.from({ length: workerCount }, () => runTtsWorker()));
+
+          // Fit each synthesized WAV buffer to its target slot duration and assemble in segment order
+          for (let i = 0; i < prepared.length; i++) {
+            const { slotDur, lineText } = prepared[i];
+            const ttsBuf = synthResults[i];
             window.vidhakStatus?.upsertTask(
               id,
-              `Narrating segment ${i + 1}/${segments.length}`,
+              `Fitting segment ${i + 1}/${prepared.length}`,
               `Slot ${slotDur.toFixed(1)}s · ${lineText.slice(0, 48)}`,
-              20 + Math.round(((i + 0.5) / segments.length) * 60)
+              52 + Math.round(((i + 0.5) / prepared.length) * 30)
             );
-
-            const ttsBuf = await vidhak.tts(lineText, { voice, lang });
-            if (!ttsBuf || ttsBuf.byteLength === 0) {
-              throw new VidhakError('transient', 'narrateSegments', `Empty TTS audio returned for segment ${i + 1}.`);
-            }
 
             const rawSegFile = `seg_raw_${i}.wav`;
             const fittedSegFile = `seg_fit_${i}.wav`;
@@ -4071,43 +4101,22 @@
               spokenDur = await vidhak.getDuration(ttsBuf);
             } catch {}
 
-            let fitArgs;
+            let afExpr = `apad=pad_dur=${slotDur.toFixed(3)},atrim=0:${slotDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo`;
             if (Number.isFinite(spokenDur) && spokenDur > 0 && Math.abs(spokenDur - slotDur) > 0.15) {
-              if (spokenDur > slotDur) {
-                const ratio = spokenDur / slotDur;
-                if (ratio <= 2.0) {
-                  const atempoChain = buildAtempoChain(ratio);
-                  fitArgs = [
-                    '-i', rawSegFile,
-                    '-af', `${atempoChain},apad=pad_dur=${slotDur.toFixed(3)},atrim=0:${slotDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo`,
-                    '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
-                    fittedSegFile,
-                  ];
-                } else {
-                  fitArgs = [
-                    '-i', rawSegFile,
-                    '-af', `atrim=0:${slotDur.toFixed(3)},apad=pad_dur=${slotDur.toFixed(3)},atrim=0:${slotDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo`,
-                    '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
-                    fittedSegFile,
-                  ];
-                }
-              } else {
-                fitArgs = [
-                  '-i', rawSegFile,
-                  '-af', `apad=pad_dur=${slotDur.toFixed(3)},atrim=0:${slotDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo`,
-                  '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
-                  fittedSegFile,
-                ];
+              if (spokenDur > slotDur && (spokenDur / slotDur) <= 2.0) {
+                const atempoChain = buildAtempoChain(spokenDur / slotDur);
+                afExpr = `${atempoChain},${afExpr}`;
+              } else if (spokenDur > slotDur) {
+                afExpr = `atrim=0:${slotDur.toFixed(3)},${afExpr}`;
               }
-            } else {
-              fitArgs = [
-                '-i', rawSegFile,
-                '-af', `apad=pad_dur=${slotDur.toFixed(3)},atrim=0:${slotDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo`,
-                '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
-                fittedSegFile,
-              ];
             }
 
+            const fitArgs = [
+              '-i', rawSegFile,
+              '-af', afExpr,
+              '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
+              fittedSegFile,
+            ];
             const fitCode = await ffmpeg.exec(fitArgs);
             if (fitCode !== 0) {
               throw new VidhakError('transient', 'narrateSegments', `Failed fitting segment ${i + 1} audio to ${slotDur.toFixed(2)}s slot.`);
@@ -4391,16 +4400,13 @@
               const stitchedTempName = `__vidhak_stitch_stage_${Date.now()}.mp4`;
               await runStoryClips({ type: 'story', clips: stitchOp.clips, outputName: stitchedTempName });
               if (editedBlob) {
-                const stagedFile = new File([editedBlob], stitchedTempName, { type: editedBlob.type || 'video/mp4' });
                 if (!originalFile && baseFile) {
                   originalFile = baseFile;
                   originalUrl = baseUrl;
                 }
-                if (baseUrl && baseUrl !== originalUrl) URL.revokeObjectURL(baseUrl);
-                baseFile = stagedFile;
-                baseUrl = URL.createObjectURL(stagedFile);
+                baseFile = editedBlob;
                 try {
-                  const measuredStitchedDur = await vidhak.getDuration(stagedFile);
+                  const measuredStitchedDur = await vidhak.getDuration(editedBlob);
                   if (Number.isFinite(measuredStitchedDur) && measuredStitchedDur > 0) {
                     stagedClipDurationSec = measuredStitchedDur;
                   }
