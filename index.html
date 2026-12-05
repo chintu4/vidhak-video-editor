@@ -3065,198 +3065,7 @@
         setBusy(false);
       }
     });
-  </script>
-  <script type="application/json" id="webmcp-manifest">
-  {
-    "name": "vidhak-ai-video-editor",
-    "version": "1.0.0",
-    "description": "Browser-based AI video editor powered by ffmpeg.wasm and Groq AI for trimming, reframing, silence cutting, story stitching, transcription, captions, and voiceover.",
-    "tools": [
-      "get_editor_state",
-      "load_sample_video",
-      "trim_and_reframe",
-      "ask_copilot",
-      "transcribe_video",
-      "burn_captions",
-      "generate_voiceover",
-      "get_domain_knowledge"
-    ]
-  }
-
-    // WebMCP (navigator.modelContext) registration for browser-native AI agents
-    function registerWebMcpTools() {
-      const getState = () => ({
-        videoLoaded: Boolean(baseFile),
-        fileName: baseFile ? baseFile.name : null,
-        durationSec: Number.isFinite(videoPlayer.duration) ? Number(videoPlayer.duration.toFixed(2)) : 0,
-        width: videoPlayer.videoWidth || 0,
-        height: videoPlayer.videoHeight || 0,
-        activeTab,
-        hasEditedPreview: Boolean(editedUrl),
-        selectedRatio,
-        fitMode: $('fitMode')?.value || 'crop',
-        hasTranscript: Boolean(transcriptData?.text),
-        transcriptPreview: transcriptData?.text ? String(transcriptData.text).slice(0, 240) : null,
-        autoScan: lastScanReport || null,
-      });
-
-      const tools = [
-        {
-          name: 'get_editor_state',
-          description: 'Return current loaded video metadata, aspect ratio, edited preview status, transcript availability, and smart scan findings.',
-          inputSchema: { type: 'object', properties: {} },
-          execute: async () => ({ content: [{ type: 'text', text: JSON.stringify(getState(), null, 2) }] }),
-        },
-        {
-          name: 'load_sample_video',
-          description: 'Load the built-in sample video clip into the editor stage.',
-          inputSchema: { type: 'object', properties: {} },
-          execute: async () => {
-            if (!baseFile) $('sampleBtn')?.click();
-            return { content: [{ type: 'text', text: JSON.stringify({ ok: true, state: getState() }) }] };
-          },
-        },
-        {
-          name: 'trim_and_reframe',
-          description: 'Set trim start/end seconds and aspect ratio (original, 9:16, 16:9, 1:1, 4:5) and render edited preview.',
-          inputSchema: {
-            type: 'object',
-            properties: {
-              startSec: { type: 'number' },
-              endSec: { type: 'number' },
-              aspectRatio: { type: 'string', enum: ['original', '9:16', '16:9', '1:1', '4:5'] },
-              fitMode: { type: 'string', enum: ['crop', 'pad'] },
-            },
-          },
-          execute: async (args = {}) => {
-            if (!baseFile) throw new Error('No video loaded');
-            if (typeof args.startSec === 'number') $('startSec').value = String(args.startSec);
-            if (typeof args.endSec === 'number') $('endSec').value = String(args.endSec);
-            if (args.fitMode && $('fitMode')) $('fitMode').value = args.fitMode;
-            if (args.aspectRatio) {
-              selectedRatio = args.aspectRatio;
-              document.querySelectorAll('#ratioPills .ratio-btn').forEach((b) => {
-                b.classList.toggle('active', b.dataset.ratio === args.aspectRatio);
-              });
-            }
-            if (typeof syncScrubberUI === 'function') syncScrubberUI();
-            $('trimBtn')?.click();
-            return { content: [{ type: 'text', text: JSON.stringify({ ok: true, startedRender: true, state: getState() }) }] };
-          },
-        },
-        {
-          name: 'ask_copilot',
-          description: 'Send a prompt to the AI Edit Copilot to cut silences, build a story arc, or write a voiceover script.',
-          inputSchema: {
-            type: 'object',
-            required: ['prompt'],
-            properties: { prompt: { type: 'string' } },
-          },
-          execute: async (args = {}) => {
-            if (!args.prompt) throw new Error('prompt is required');
-            await sendChat(String(args.prompt));
-            return { content: [{ type: 'text', text: JSON.stringify({ ok: true, prompt: args.prompt }) }] };
-          },
-        },
-        {
-          name: 'transcribe_video',
-          description: 'Extract audio locally and transcribe speech into text and SRT segments.',
-          inputSchema: { type: 'object', properties: {} },
-          execute: async () => {
-            if (!baseFile) throw new Error('No video loaded');
-            $('transcribeBtn')?.click();
-            return { content: [{ type: 'text', text: JSON.stringify({ ok: true, startedTranscription: true }) }] };
-          },
-        },
-        {
-          name: 'burn_captions',
-          description: 'Burn styled subtitles from the generated transcript onto the video.',
-          inputSchema: {
-            type: 'object',
-            properties: {
-              style: { type: 'string', enum: ['reels', 'white', 'boxed'] },
-            },
-          },
-          execute: async (args = {}) => {
-            if (args.style && $('captionStyle')) $('captionStyle').value = args.style;
-            $('burnCaptionsBtn')?.click();
-            return { content: [{ type: 'text', text: JSON.stringify({ ok: true, startedBurn: true }) }] };
-          },
-        },
-        {
-          name: 'generate_voiceover',
-          description: 'Populate voiceover text and generate AI voice audio in the AI Voice & Dub panel.',
-          inputSchema: {
-            type: 'object',
-            properties: {
-              text: { type: 'string' },
-              voice: { type: 'string' },
-              language: { type: 'string' },
-            },
-          },
-          execute: async (args = {}) => {
-            if ($('dubPanel')) $('dubPanel').hidden = false;
-            if (args.language && $('targetLangSelect')) $('targetLangSelect').value = args.language;
-            if (args.voice && $('ttsVoiceSelect')) $('ttsVoiceSelect').value = args.voice;
-            if (args.text && $('ttsTextInput')) $('ttsTextInput').value = String(args.text);
-            $('generateTtsBtn')?.click();
-            return { content: [{ type: 'text', text: JSON.stringify({ ok: true, startedTts: true }) }] };
-          },
-        },
-        {
-          name: 'get_domain_knowledge',
-          description: 'Return structured video-editing domain rules covering aspect ratios/safe zones, keyframe vs re-encode cuts, pacing/story arcs, audio loudness/ducking, captions, and browser WASM constraints.',
-          inputSchema: { type: 'object', properties: {} },
-          execute: async () => ({
-            content: [{
-              type: 'text',
-              text: JSON.stringify({
-                aspectRatios: {
-                  '9:16': 'Vertical shorts/Reels/TikTok (e.g. 720x1280 or 1080x1920); keep text out of top 15% and bottom 20% UI safe zones.',
-                  '16:9': 'Landscape widescreen (e.g. 1280x720 or 1920x1080) for YouTube and desktop.',
-                  '4:5': 'Vertical social feed portrait.',
-                  '1:1': 'Square format.',
-                  fitModes: { crop: 'Fill & crop excess edges', pad: 'Fit inside frame with letterbox/pillarbox bars' }
-                },
-                cuttingAndPacing: {
-                  streamCopy: 'Fast (-c copy) but snaps to keyframes; re-encode (libx264 + yuv420p + faststart) for frame accuracy and filter chains.',
-                  pacing: 'Hook early (first 1-3s), remove dead-air silences, structure into Hook -> Context -> Core Value -> Takeaway.',
-                  tempo: 'Video tempo via setpts=(1/speed)*PTS; audio tempo via atempo (0.5-2.0 per stage).'
-                },
-                audioAndCaptions: {
-                  loudness: 'Target ~ -14 LUFS with true peak <= -1.0 dBTP; duck background audio under voiceovers.',
-                  captions: 'Keep lines concise (~25-35 chars), high contrast, exported as .SRT or burned via libass.'
-                },
-                browserWasm: 'Runs locally in browser worker/memory; clean up virtual FS files after every operation.'
-              }, null, 2)
-            }]
-          }),
-        },
-      ];
-
-      window.__vidhakWebMcp = { version: '1.0.0', tools, getState };
-
-      const mc = document.modelContext || navigator.modelContext;
-      if (!mc) {
-        log('[WEBMCP] Manifest & window.__vidhakWebMcp ready (navigator.modelContext not exposed in this browser).');
-        return;
-      }
-      try {
-        if (typeof mc.provideContext === 'function') {
-          mc.provideContext({ tools });
-          log(`[WEBMCP] Registered ${tools.length} tools via navigator.modelContext.provideContext().`);
-        } else if (typeof mc.registerTool === 'function') {
-          for (const t of tools) mc.registerTool(t);
-          log(`[WEBMCP] Registered ${tools.length} tools via navigator.modelContext.registerTool().`);
-        } else {
-          log('[WEBMCP] navigator.modelContext present with unsupported registration method.');
-        }
-      } catch (err) {
-        log(`[WEBMCP] Registration note: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-
-    registerWebMcpTools();
+  
 
     $('speedSelect')?.addEventListener('change', () => {
       const sp = parseFloat($('speedSelect')?.value || '1') || 1;
@@ -4371,6 +4180,24 @@
       }
     }
     window.runVidhakAction = runVidhakAction;
+  </script>
+  
+  <script type="application/json" id="webmcp-manifest">
+  {
+    "name": "vidhak-ai-video-editor",
+    "version": "1.0.0",
+    "description": "Browser-based AI video editor powered by ffmpeg.wasm and Groq AI for trimming, reframing, silence cutting, story stitching, transcription, captions, and voiceover.",
+    "tools": [
+      "get_editor_state",
+      "load_sample_video",
+      "trim_and_reframe",
+      "ask_copilot",
+      "transcribe_video",
+      "burn_captions",
+      "generate_voiceover",
+      "get_domain_knowledge"
+    ]
+  }
   </script>
 </body>
 </html>
