@@ -683,6 +683,96 @@
       font-size: 10.5px;
       border-radius: 6px;
     }
+
+    /* Live Visual Activity Ticker */
+    .live-activity {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 14px;
+      background: rgba(14, 18, 26, 0.88);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .live-activity-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .live-activity-main {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--mint);
+      flex-shrink: 0;
+    }
+    .live-dot.running {
+      background: var(--amber);
+      box-shadow: 0 0 0 0 rgba(245, 166, 35, 0.7);
+      animation: livePulse 1.3s infinite;
+    }
+    .live-dot.error {
+      background: #ef4444;
+      animation: none;
+    }
+    @keyframes livePulse {
+      0% { box-shadow: 0 0 0 0 rgba(245, 166, 35, 0.65); }
+      70% { box-shadow: 0 0 0 7px rgba(245, 166, 35, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(245, 166, 35, 0); }
+    }
+    .live-text {
+      color: var(--text);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .live-sub {
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .live-pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .live-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .live-pill.running {
+      border-color: rgba(245, 166, 35, 0.45);
+      color: var(--amber);
+    }
+    .live-bar-track {
+      width: 100%;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .live-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--amber), var(--mint));
+      transition: width 0.2s ease;
+    }
   </style>
 </head>
 <body>
@@ -711,6 +801,20 @@
             <button class="seg-btn" id="tabEdited" type="button" disabled>Edited Preview</button>
           </div>
           <span class="stage-meta" id="videoMeta">No file</span>
+        </div>
+
+        <div class="live-activity" id="liveActivityBar" aria-live="polite">
+          <div class="live-activity-row">
+            <div class="live-activity-main">
+              <span class="live-dot" id="liveActivityDot"></span>
+              <span class="live-text" id="liveActivityText">Ready — drop a video or ask the Copilot for an edit plan.</span>
+            </div>
+            <span class="live-sub" id="liveActivityMeta">Idle</span>
+          </div>
+          <div class="live-pills" id="liveTaskPills" hidden></div>
+          <div class="live-bar-track" id="liveBarTrack" hidden>
+            <div class="live-bar-fill" id="liveBarFill"></div>
+          </div>
         </div>
 
         <div class="stage-body">
@@ -1141,6 +1245,11 @@
         busyTitle.textContent = title;
         busySub.textContent = sub;
         progressFill.style.width = `${Math.max(5, Math.min(100, pct))}%`;
+        if (window.vidhakStatus) {
+          window.vidhakStatus.upsertTask('engine', title || 'Processing video', sub || `${Math.round(pct)}%`, pct);
+        }
+      } else if (window.vidhakStatus) {
+        window.vidhakStatus.finishTask('engine', 'Ready — last video task finished.');
       }
       $('trimBtn').disabled = busy;
       $('transcribeBtn').disabled = busy;
@@ -1217,12 +1326,27 @@
           const trimmed = String(message).trim();
           if (trimmed === 'Aborted()' || trimmed === 'Aborted(0)') return;
           log(message);
+          if (isBusy && (trimmed.includes('time=') || trimmed.includes('frame='))) {
+            const tMatch = trimmed.match(/time=(\d+:\d+:\d+\.\d+)/);
+            const sMatch = trimmed.match(/speed=\s*([\d.]+x)/);
+            const fMatch = trimmed.match(/frame=\s*(\d+)/);
+            const parts = [];
+            if (fMatch) parts.push(`frame ${fMatch[1]}`);
+            if (tMatch) parts.push(`at ${tMatch[1]}`);
+            if (sMatch) parts.push(`${sMatch[1]} speed`);
+            if (parts.length && window.vidhakStatus) {
+              window.vidhakStatus.setDetail('engine', `Encoding locally · ${parts.join(' · ')}`);
+            }
+          }
         });
         ffmpeg.on('progress', ({ progress }) => {
           if (isBusy && typeof progress === 'number' && progress >= 0 && progress <= 1) {
             const pct = Math.round(progress * 100);
             progressFill.style.width = `${Math.max(5, pct)}%`;
             busySub.textContent = `Rendering locally... ${pct}%`;
+            if (window.vidhakStatus) {
+              window.vidhakStatus.upsertTask('engine', busyTitle.textContent || 'Rendering locally', `${pct}% complete`, pct);
+            }
           }
         });
       }
@@ -2125,7 +2249,8 @@
       chatInput.value = '';
       sendChatBtn.disabled = true;
 
-      const thinkingEl = appendMessage('ai', 'Thinking...');
+      const thinkingEl = appendMessage('ai', 'Drafting your edit plan...');
+      window.vidhakStatus?.upsertTask('copilot', 'AI Copilot drafting edit plan...', 'Analyzing clip & prompt', null);
       try {
         const videoContext = baseFile ? {
           videoLoaded: true,
@@ -2198,6 +2323,7 @@
         thinkingEl.textContent = `Error: ${msg}`;
         chatHistory.pop();
       } finally {
+        window.vidhakStatus?.finishTask('copilot', 'Edit plan ready — review and click Apply when ready.');
         sendChatBtn.disabled = isBusy;
         if (!isBusy && promptQueue.length > 0) {
           setTimeout(() => { drainPromptQueue(); }, 120);
@@ -3257,6 +3383,83 @@
       window.__vidhakWebMcp.queuePrompt = enqueuePromptText;
       window.__vidhakWebMcp.runQueue = drainPromptQueue;
     }
+
+    // Live Visual Activity Controller (supports concurrent parallel tasks + live narration text)
+    const liveTasks = new Map();
+
+    function renderLiveActivity(fallbackText = null, isErr = false) {
+      const dot = $('liveActivityDot');
+      const textEl = $('liveActivityText');
+      const metaEl = $('liveActivityMeta');
+      const pillsEl = $('liveTaskPills');
+      const trackEl = $('liveBarTrack');
+      const fillEl = $('liveBarFill');
+      if (!dot || !textEl || !metaEl) return;
+
+      const active = Array.from(liveTasks.values());
+      if (active.length === 0) {
+        dot.className = isErr ? 'live-dot error' : 'live-dot';
+        if (fallbackText) textEl.textContent = fallbackText;
+        metaEl.textContent = isErr ? 'Error' : 'Idle';
+        if (pillsEl) { pillsEl.hidden = true; pillsEl.innerHTML = ''; }
+        if (trackEl) trackEl.hidden = true;
+        return;
+      }
+
+      dot.className = 'live-dot running';
+      const primary = active[active.length - 1];
+      textEl.textContent = primary.detail
+        ? `${primary.label} — ${primary.detail}`
+        : primary.label;
+      metaEl.textContent = active.length > 1
+        ? `${active.length} parallel tasks running`
+        : (typeof primary.pct === 'number' ? `${Math.round(primary.pct)}%` : 'Working...');
+
+      if (pillsEl) {
+        pillsEl.hidden = active.length <= 1;
+        pillsEl.innerHTML = '';
+        active.forEach((t) => {
+          const pill = document.createElement('span');
+          pill.className = 'live-pill running';
+          pill.textContent = typeof t.pct === 'number' ? `${t.label} (${Math.round(t.pct)}%)` : t.label;
+          pillsEl.appendChild(pill);
+        });
+      }
+
+      const pctTasks = active.filter((t) => typeof t.pct === 'number');
+      if (trackEl && fillEl) {
+        if (pctTasks.length > 0) {
+          const avg = pctTasks.reduce((a, b) => a + b.pct, 0) / pctTasks.length;
+          trackEl.hidden = false;
+          fillEl.style.width = `${Math.max(4, Math.min(100, avg))}%`;
+        } else {
+          trackEl.hidden = false;
+          fillEl.style.width = '35%';
+        }
+      }
+    }
+
+    window.vidhakStatus = {
+      upsertTask(id, label, detail = '', pct = null) {
+        liveTasks.set(id, { id, label, detail, pct });
+        renderLiveActivity();
+      },
+      setDetail(id, detail) {
+        const cur = liveTasks.get(id);
+        if (cur) {
+          cur.detail = detail;
+          renderLiveActivity();
+        }
+      },
+      finishTask(id, doneText = 'Ready') {
+        liveTasks.delete(id);
+        renderLiveActivity(doneText, false);
+      },
+      failTask(id, errText = 'Task failed') {
+        liveTasks.delete(id);
+        renderLiveActivity(errText, true);
+      },
+    };
   </script>
 </body>
 </html>
