@@ -3592,6 +3592,34 @@
           appendMessage('ai', clean);
         }
       },
+      suggest(hint = '') {
+        const q = String(hint || '').trim().toLowerCase();
+        const silences = (typeof lastScanReport !== 'undefined' && Array.isArray(lastScanReport?.silencesFound))
+          ? lastScanReport.silencesFound
+          : [];
+        if (silences.length > 0 && (!q || /silence|cut|trim|gap|pace|pacing/.test(q))) {
+          const s = silences[0];
+          return {
+            title: 'Cut first silence gap',
+            reason: `Detected silence from ${Number(s.start || 0).toFixed(1)}s to ${Number(s.end || 0).toFixed(1)}s.`,
+            op: { op: 'stitch', clips: lastScanReport?.suggestedKeepClips || [] },
+          };
+        }
+        const w = Number(videoPlayer?.videoWidth || 0);
+        const h = Number(videoPlayer?.videoHeight || 0);
+        if (w > 0 && h > 0 && w > h && (!q || /9:16|vertical|reel|short|crop|frame/.test(q))) {
+          return {
+            title: 'Reframe to 9:16 vertical',
+            reason: `Source is landscape (${w}x${h}); crop to 9:16 for vertical feeds.`,
+            op: { op: 'reframe', ratio: '9:16', fit: 'crop' },
+          };
+        }
+        return {
+          title: 'Normalize loudness to -14 LUFS',
+          reason: 'Balance spoken audio levels cleanly for playback and export.',
+          op: { op: 'loudnorm', lufs: -14 },
+        };
+      },
       async captureFrames(timestamps = [], reason = '') {
         return this.captureCriticalFrames(timestamps, reason);
       },
