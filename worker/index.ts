@@ -407,7 +407,7 @@ Domain & WASM Rules:
 Context: ${JSON.stringify(videoContext)}
 `;
 
-      const models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'];
+      const models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
       let lastStatus = 502;
       let lastError = 'All Groq models failed';
 
