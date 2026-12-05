@@ -2444,7 +2444,7 @@
       } finally {
         window.vidhakStatus?.finishTask('copilot', 'Edit plan ready — review and click Apply when ready.');
         sendChatBtn.disabled = isBusy;
-        if (!isBusy && promptQueue.length > 0) {
+        if (!isBusy && typeof promptQueue !== 'undefined' && Array.isArray(promptQueue) && promptQueue.length > 0 && typeof drainPromptQueue === 'function') {
           setTimeout(() => { drainPromptQueue(); }, 120);
         }
       }
