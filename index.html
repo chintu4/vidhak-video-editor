@@ -3668,6 +3668,14 @@
       return p;
     }
 
+    const _vidhakLazyModules = new Map();
+    async function loadVidhakLazyModule(name) {
+      if (_vidhakLazyModules.has(name)) return _vidhakLazyModules.get(name);
+      const promise = import(`/ai-video-editor/${name}.js`);
+      _vidhakLazyModules.set(name, promise);
+      return promise;
+    }
+
     const vidhak = {
       status(msg) {
         const clean = String(msg || '').trim();
@@ -3722,6 +3730,10 @@
           reason: 'Balance spoken audio levels cleanly for playback and export.',
           op: { op: 'loudnorm', lufs: -14 },
         };
+      },
+      async maskSubject(opts = {}) {
+        const mod = await loadVidhakLazyModule('vidhak-mask');
+        return mod.buildSubjectMaskPlan(videoPlayer, opts);
       },
       async captureFrames(timestamps = [], reason = '') {
         return this.captureCriticalFrames(timestamps, reason);
@@ -3969,7 +3981,7 @@
         }
 
         return {
-          compile(inName, outName, audioName = null, { hasAudio = true } = {}) {
+          compile(inName, outName, audioName = null, { hasAudio = true, fxMod = null } = {}) {
             const vf = [];
             const af = [];
             let trimStart = null;
@@ -3992,36 +4004,11 @@
               } else if (o.op === 'reframe') {
                 const rf = buildRatioFilter(o.ratio, o.fit || 'crop');
                 if (rf) vf.push(rf);
-              } else if (o.op === 'effect') {
-                const amt = Math.max(0.1, Math.min(1.0, Number(o.opts?.intensity ?? 0.6)));
-                if (o.name === 'bw' || o.name === 'grayscale' || o.name === 'noir') {
-                  vf.push('hue=s=0');
-                } else if (o.name === 'warm' || o.name === 'golden') {
-                  vf.push(`colorbalance=rs=${(0.12 * amt).toFixed(2)}:gs=${(0.04 * amt).toFixed(2)}:bs=${(-0.12 * amt).toFixed(2)}`);
-                } else if (o.name === 'cool' || o.name === 'cinema') {
-                  vf.push(`colorbalance=rs=${(-0.10 * amt).toFixed(2)}:gs=${(0.02 * amt).toFixed(2)}:bs=${(0.14 * amt).toFixed(2)}`);
-                } else if (o.name === 'vintage' || o.name === 'sepia') {
-                  vf.push('colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131');
-                } else if (o.name === 'vivid' || o.name === 'pop') {
-                  vf.push(`eq=contrast=${(1 + 0.2 * amt).toFixed(2)}:saturation=${(1 + 0.45 * amt).toFixed(2)}`);
-                } else if (o.name === 'blur' || o.name === 'soft') {
-                  const sigma = (1.5 + 4.5 * amt).toFixed(1);
-                  vf.push(`gblur=sigma=${sigma}`);
-                } else if (o.name === 'sharpen' || o.name === 'crisp') {
-                  vf.push('unsharp=5:5:0.8:5:5:0.0');
-                } else if (o.name === 'vignette') {
-                  vf.push('vignette=PI/4');
-                }
-              } else if (o.op === 'fade') {
-                const d = Math.max(0.1, Math.min(3.0, Number(o.sec) || 0.5));
-                if (o.mode === 'in' || o.mode === 'both') {
-                  vf.push(`fade=t=in:st=0:d=${d}`);
-                  if (canProcessAudio) af.push(`afade=t=in:st=0:d=${d}`);
-                }
-                if (o.mode === 'out' || o.mode === 'both') {
-                  const outStart = effDur && effDur > d + 0.1 ? Number((effDur - d).toFixed(2)) : 0;
-                  vf.push(`fade=t=out:st=${outStart}:d=${d}`);
-                  if (canProcessAudio) af.push(`afade=t=out:st=${outStart}:d=${d}`);
+              } else if (o.op === 'effect' || o.op === 'fade') {
+                if (fxMod && typeof fxMod.buildFxFilter === 'function') {
+                  const built = fxMod.buildFxFilter(o, { effDur, canProcessAudio });
+                  vf.push(...(built.vf || []));
+                  af.push(...(built.af || []));
                 }
               } else if (o.op === 'speed') {
                 const r = Number(o.rate) || 1;
@@ -4098,6 +4085,8 @@
             window.vidhakStatus?.upsertTask('vidhak-pipe', `Single-pass render (${opNames})`, 'Detecting audio & compiling graph...', 12);
             window.__vidhakLogTail = [];
             try {
+              const hasFxOp = cleanOps.some((o) => o.op === 'effect' || o.op === 'fade');
+              const fxMod = hasFxOp ? await loadVidhakLazyModule('vidhak-fx') : null;
               const hasAudio = await detectHasAudioStream(baseFile, Boolean(audioName));
               await ensureFFmpeg();
               await safeDelete(inName);
@@ -4107,7 +4096,7 @@
               await ffmpeg.writeFile(inName, await fetchFile(baseFile));
               if (audioName) await ffmpeg.writeFile(audioName, await fetchFile(muxOp.audio));
 
-              const args = this.compile(inName, outName, audioName, { hasAudio });
+              const args = this.compile(inName, outName, audioName, { hasAudio, fxMod });
               log(`[VIDHAK-PIPE] ffmpeg ${args.join(' ')}`);
               window.vidhakStatus?.setDetail('vidhak-pipe', `Executing fused pass (${opNames})`);
 
