@@ -1663,6 +1663,7 @@
     });
 
     async function runStoryClips(action) {
+      const keepStagedOutput = Boolean(action && action.keepStagedOutput);
       const clips = Array.isArray(action.clips) ? action.clips.filter((c) => Number(c.end) > Number(c.start)) : [];
       if (clips.length === 0) throw new Error('No valid story clips were returned.');
       const inName = `input.${getExt(baseFile.name)}`;
@@ -1722,7 +1723,7 @@
       } finally {
         await safeDelete(inName);
         await safeDelete('list.txt');
-        await safeDelete('story.mp4');
+        if (!keepStagedOutput) await safeDelete('story.mp4');
         for (const p of partNames) await safeDelete(p);
         setBusy(false);
       }
@@ -2893,6 +2894,7 @@
     });
 
     let lastScanReport = null;
+    let stagedMemfsInput = null;
 
     function parseSilenceIntervalsFromLogs(logLines, durationSec) {
       const silences = [];
@@ -4414,13 +4416,12 @@
                 return outputName;
               }
               const stitchedTempName = `__vidhak_stitch_stage_${Date.now()}.mp4`;
-              await runStoryClips({ type: 'story', clips: stitchOp.clips, outputName: stitchedTempName });
+              await runStoryClips({ type: 'story', clips: stitchOp.clips, outputName: stitchedTempName, keepStagedOutput: true });
               if (editedBlob) {
                 if (!originalFile && baseFile) {
                   originalFile = baseFile;
                   originalUrl = baseUrl;
                 }
-                baseFile = editedBlob;
                 try {
                   const measuredStitchedDur = await vidhak.getDuration(editedBlob);
                   if (Number.isFinite(measuredStitchedDur) && measuredStitchedDur > 0) {
@@ -4428,6 +4429,7 @@
                   }
                 } catch {}
               }
+              stagedMemfsInput = 'story.mp4';
               cleanOps = remainingOps;
             }
 
@@ -4439,7 +4441,9 @@
                 throw new VidhakError('agent', 'cutRanges', 'No valid time ranges provided to vidhak.cutRanges().');
               }
 
-              const inName = `input.${getExt(baseFile.name)}`;
+              const stagedInput = stagedMemfsInput;
+              stagedMemfsInput = null;
+              const inName = stagedInput || `input.${getExt(baseFile.name)}`;
               const stitchedName = 'ranges_stitched.mp4';
               const finalName = 'output.mp4';
               const muxOp = postOps.find((o) => o.op === 'muxAudio' && o.audio);
@@ -4451,12 +4455,12 @@
               window.__vidhakLogTail = [];
               try {
                 await ensureFFmpeg();
-                await safeDelete(inName);
+                if (!stagedInput) await safeDelete(inName);
                 await safeDelete(stitchedName);
                 await safeDelete(finalName);
                 if (audioName) await safeDelete(audioName);
 
-                await ffmpeg.writeFile(inName, await fetchFile(baseFile));
+                if (!stagedInput) await ffmpeg.writeFile(inName, await fetchFile(baseFile));
                 const hasAudio = await detectHasAudioStream(baseFile, false);
 
                 for (let i = 0; i < rangeClips.length; i++) {
@@ -4555,7 +4559,9 @@
               }
             }
 
-            const inName = `input.${getExt(baseFile.name)}`;
+            const stagedInput = stagedMemfsInput;
+            stagedMemfsInput = null;
+            const inName = stagedInput || `input.${getExt(baseFile.name)}`;
             const outName = 'output.mp4';
             const muxOp = cleanOps.find((o) => o.op === 'muxAudio' && o.audio);
             const audioName = muxOp ? 'vidhak_dub.wav' : null;
@@ -4584,11 +4590,11 @@
               const fxMod = hasFxOp ? await loadVidhakLazyModule('vidhak-fx') : null;
               const hasAudio = await detectHasAudioStream(baseFile, Boolean(audioName));
               await ensureFFmpeg();
-              await safeDelete(inName);
+              if (!stagedInput) await safeDelete(inName);
               await safeDelete(outName);
               if (audioName) await safeDelete(audioName);
 
-              await ffmpeg.writeFile(inName, await fetchFile(baseFile));
+              if (!stagedInput) await ffmpeg.writeFile(inName, await fetchFile(baseFile));
               if (audioName) await ffmpeg.writeFile(audioName, await fetchFile(muxOp.audio));
               const hasCaptionsOp = cleanOps.some((o) => o.op === 'captions');
               if (hasCaptionsOp && typeof buildWrappedSrt === 'function') {
