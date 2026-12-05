@@ -2173,7 +2173,12 @@
         const res = await fetch('/ai-video-editor/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: chatHistory, videoContext }),
+          body: JSON.stringify({
+            messages: chatHistory.slice(-10),
+            conversationSummary: activeChatSummary || null,
+            summarizeTokenThreshold: 700,
+            videoContext,
+          }),
         });
         const rawText = await res.text();
         let data = {};
@@ -2194,7 +2199,14 @@
         } else if (data.voiceoverText && !/[^\x00-\x7F]/.test(String(data.voiceoverText))) {
           latestEnglishSpeakText = String(data.voiceoverText).slice(0, 1600);
         }
-        log(`[CHAT] HTTP ${res.status} OK (${data.model || 'groq'})`);
+        if (typeof data.conversationSummary === 'string' && data.conversationSummary.trim()) {
+          activeChatSummary = data.conversationSummary.trim();
+        }
+        const tokInfo = data.usage
+          ? ` · ${data.usage.prompt_tokens || 0}in/${data.usage.completion_tokens || 0}out tok`
+          : '';
+        const sumTag = data.summarized ? ' [auto-summarized older turns]' : '';
+        log(`[CHAT] HTTP ${res.status} OK (${data.model || 'groq'}${tokInfo})${sumTag}`);
         thinkingEl.remove();
         chatHistory.push({ role: 'assistant', content: reply });
         appendMessage('ai', reply, data.action || null, data.voiceoverText || null);
@@ -3165,6 +3177,7 @@
       return origAppendMessage(role, text, action, voiceoverText);
     };
 
+    let activeChatSummary = '';
     const promptQueue = [];
     let isDrainingQueue = false;
 
