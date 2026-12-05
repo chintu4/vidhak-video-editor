@@ -1501,6 +1501,17 @@
 async function detectHasAudioStream(fileObj, hasExternalAudio) {
           if (hasExternalAudio) return true;
           if (typeof videoPlayer !== 'undefined' && videoPlayer) {
+            if (typeof videoPlayer.captureStream === 'function') {
+              try {
+                const stream = videoPlayer.captureStream();
+                const audioTracks = stream && typeof stream.getAudioTracks === 'function' ? stream.getAudioTracks() : null;
+                if (Array.isArray(audioTracks)) {
+                  if (audioTracks.length > 0) return true;
+                  const videoTracks = typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks() : [];
+                  if (Array.isArray(videoTracks) && videoTracks.length > 0 && !fileObj) return false;
+                }
+              } catch {}
+            }
             if (videoPlayer.audioTracks && typeof videoPlayer.audioTracks.length === 'number') {
               return videoPlayer.audioTracks.length > 0;
             }
@@ -1536,6 +1547,23 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
               probe.preload = 'metadata';
               probe.muted = true;
               probe.onloadedmetadata = () => {
+                if (typeof probe.captureStream === 'function') {
+                  try {
+                    const pStream = probe.captureStream();
+                    const pAudio = pStream && typeof pStream.getAudioTracks === 'function' ? pStream.getAudioTracks() : null;
+                    if (Array.isArray(pAudio)) {
+                      if (pAudio.length > 0) {
+                        cleanupAndResolve(true);
+                        return;
+                      }
+                      const pVideo = typeof pStream.getVideoTracks === 'function' ? pStream.getVideoTracks() : [];
+                      if (Array.isArray(pVideo) && pVideo.length > 0) {
+                        cleanupAndResolve(false);
+                        return;
+                      }
+                    }
+                  } catch {}
+                }
                 if (probe.audioTracks && typeof probe.audioTracks.length === 'number') {
                   cleanupAndResolve(probe.audioTracks.length > 0);
                   return;
@@ -1558,19 +1586,32 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
           });
         }
 
-    async function sampleVideoFpsViaRvfc(videoEl, maxSamples = 10, timeoutMs = 1100) {
+    async function sampleVideoFpsViaRvfc(videoEl, maxSamples = 10, timeoutMs = 450) {
       if (!videoEl || typeof videoEl.requestVideoFrameCallback !== 'function') return null;
+      const prevMuted = Boolean(videoEl.muted);
+      const prevTime = Number.isFinite(videoEl.currentTime) ? Number(videoEl.currentTime) : 0;
+      const wasPaused = Boolean(videoEl.paused);
+
       return await new Promise((resolve) => {
         let settled = false;
         let framesSeen = 0;
         let firstMediaTime = null;
         let lastMediaTime = null;
+
         const finish = (val) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          try {
+            if (wasPaused && !videoEl.paused) videoEl.pause();
+            videoEl.muted = prevMuted;
+            if (Number.isFinite(prevTime) && Math.abs((videoEl.currentTime || 0) - prevTime) > 0.01) {
+              videoEl.currentTime = prevTime;
+            }
+          } catch {}
           resolve(val);
         };
+
         const timer = setTimeout(() => {
           if (framesSeen >= 2 && firstMediaTime !== null && lastMediaTime !== null && lastMediaTime > firstMediaTime) {
             const fpsVal = Number(((framesSeen - 1) / (lastMediaTime - firstMediaTime)).toFixed(2));
@@ -1602,6 +1643,13 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
 
         try {
           videoEl.requestVideoFrameCallback(onFrame);
+          if (videoEl.paused) {
+            videoEl.muted = true;
+            const playPromise = videoEl.play?.();
+            if (playPromise && typeof playPromise.catch === 'function') {
+              playPromise.catch(() => {});
+            }
+          }
         } catch {
           finish(null);
         }
@@ -1647,19 +1695,13 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
         } catch {}
       }
 
-      let hasAudio = true;
-      if (typeof detectHasAudioStream !== 'function') {
-        log('[WARN] detectHasAudioStream is not available at module scope; defaulting hasAudio=true.');
-      } else {
-        try {
-          hasAudio = Boolean(await detectHasAudioStream(fileObj, false));
-        } catch {}
-      }
+      const audioPromise = (typeof detectHasAudioStream !== 'function')
+        ? (log('[WARN] detectHasAudioStream is not available at module scope; defaulting hasAudio=true.'), Promise.resolve(true))
+        : Promise.resolve().then(() => detectHasAudioStream(fileObj, false)).then((v) => Boolean(v)).catch(() => true);
 
-      let fps = null;
-      try {
-        fps = await sampleVideoFpsViaRvfc(videoPlayer, 10, 900);
-      } catch {}
+      const fpsPromise = Promise.resolve().then(() => sampleVideoFpsViaRvfc(videoPlayer, 10, 450)).catch(() => null);
+
+      const [hasAudio, fps] = await Promise.all([audioPromise, fpsPromise]);
 
       const width = Number(videoPlayer?.videoWidth || 0) || null;
       const height = Number(videoPlayer?.videoHeight || 0) || null;
