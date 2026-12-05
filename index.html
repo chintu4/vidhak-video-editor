@@ -869,6 +869,12 @@
             <div class="trim-group">
               <input type="file" id="dubInput" accept="audio/*" hidden />
               <button class="btn" id="toggleDubDrawerBtn" type="button">AI Voice &amp; Dub</button>
+              <select id="dubSyncMode" aria-label="Voiceover Duration Fit" title="How to handle voiceover length vs video length" style="padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);font-size:12px">
+                <option value="auto" selected>Sync: Auto (Fit / Hold)</option>
+                <option value="fit-audio">Sync: Stretch Audio (atempo)</option>
+                <option value="hold-video">Sync: Hold Last Frame (tpad)</option>
+                <option value="trim-audio">Sync: Trim Audio to Video</option>
+              </select>
               <button class="btn btn--amber" id="applyDubBtn" type="button" hidden>Apply Voice to Video</button>
             </div>
           </div>
@@ -2139,20 +2145,9 @@
       if (!baseFile || !dubFile || isBusy) return;
       const vIn = `video_in.${getExt(baseFile.name)}`;
       const aIn = `dub_in.${getExt(dubFile.name)}`;
-      const activeDur = (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0)
-        ? Number(videoPlayer.duration.toFixed(2))
-        : null;
-      const muxArgs = [
-        '-i', vIn, '-i', aIn,
-        '-map', '0:v:0', '-map', '1:a:0',
-        '-c:v', 'copy', '-c:a', 'aac', '-ar', '44100', '-ac', '2',
-      ];
-      if (activeDur) {
-        muxArgs.push('-t', String(activeDur));
-      }
-      muxArgs.push('-shortest', '-movflags', '+faststart', 'dubbed.mp4');
+      const requestedMode = $('dubSyncMode')?.value || 'auto';
 
-      setBusy(true, 'Applying voiceover track...', 'Muxing audio with video locally...', 15);
+      setBusy(true, 'Measuring clip & voiceover length...', 'Probing media durations before muxing...', 12);
       try {
         await ensureFFmpeg();
         await safeDelete(vIn);
@@ -2160,13 +2155,105 @@
         await safeDelete('dubbed.mp4');
         await ffmpeg.writeFile(vIn, await fetchFile(baseFile));
         await ffmpeg.writeFile(aIn, await fetchFile(dubFile));
-        if (activeDur) {
-          log(`[DUB] Capping mux output to active clip duration (${activeDur}s)`);
+
+        const getDurFn = (typeof vidhak !== 'undefined' && typeof vidhak.getDuration === 'function')
+          ? vidhak.getDuration.bind(vidhak)
+          : window.vidhak?.getDuration;
+
+        let videoDur = (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0)
+          ? Number(videoPlayer.duration)
+          : NaN;
+        if (typeof getDurFn === 'function') {
+          try {
+            const probedV = await getDurFn(baseFile);
+            if (Number.isFinite(probedV) && probedV > 0) videoDur = Number(probedV);
+          } catch {}
         }
+
+        let audioDur = NaN;
+        if (typeof getDurFn === 'function') {
+          try {
+            const probedA = await getDurFn(dubFile);
+            if (Number.isFinite(probedA) && probedA > 0) audioDur = Number(probedA);
+          } catch {}
+        }
+        if (!Number.isFinite(audioDur) || audioDur <= 0) {
+          try {
+            const probedFallback = await probeMediaDuration(dubFile);
+            if (Number.isFinite(probedFallback) && probedFallback > 0) audioDur = Number(probedFallback);
+          } catch {}
+        }
+
+        const hasBothDurs = Number.isFinite(videoDur) && videoDur > 0 && Number.isFinite(audioDur) && audioDur > 0;
+        let effectiveMode = requestedMode;
+        if (effectiveMode === 'auto') {
+          if (hasBothDurs && audioDur > videoDur + 0.15) {
+            effectiveMode = (audioDur / videoDur) <= 2.0 ? 'fit-audio' : 'hold-video';
+          } else {
+            effectiveMode = 'match-video';
+          }
+        }
+
+        let muxArgs;
+        let policySummary = 'Voiceover muxed with video.';
+
+        if (hasBothDurs && audioDur > videoDur + 0.15 && effectiveMode === 'fit-audio') {
+          const tempoRate = Math.max(0.5, Math.min(2.0, audioDur / videoDur));
+          const atempoChain = buildAtempoChain(tempoRate);
+          policySummary = `Narration (${audioDur.toFixed(1)}s) is longer than video (${videoDur.toFixed(1)}s) — adjusted audio tempo (${tempoRate.toFixed(2)}x) to fit the ${videoDur.toFixed(1)}s video without truncation.`;
+          log(`[DUB] ${policySummary}`);
+          setBusy(true, 'Fitting voiceover to video...', `Adjusting audio tempo (${tempoRate.toFixed(2)}x)...`, 35);
+          muxArgs = [
+            '-i', vIn, '-i', aIn,
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-c:v', 'copy', '-af', atempoChain, '-c:a', 'aac', '-ar', '44100', '-ac', '2',
+            '-t', videoDur.toFixed(3), '-movflags', '+faststart', 'dubbed.mp4',
+          ];
+        } else if (hasBothDurs && audioDur > videoDur + 0.15 && effectiveMode === 'hold-video') {
+          const holdSec = Math.max(0.1, Number((audioDur - videoDur).toFixed(2)));
+          policySummary = `Narration (${audioDur.toFixed(1)}s) is longer than video (${videoDur.toFixed(1)}s) — held final video frame for +${holdSec.toFixed(1)}s so full narration plays.`;
+          log(`[DUB] ${policySummary}`);
+          setBusy(true, 'Extending video to match narration...', `Holding final frame for +${holdSec.toFixed(1)}s...`, 35);
+          muxArgs = [
+            '-i', vIn, '-i', aIn,
+            '-vf', `tpad=stop_mode=clone:stop_duration=${holdSec.toFixed(2)},setsar=1`,
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-ar', '44100', '-ac', '2',
+            '-t', audioDur.toFixed(3), '-movflags', '+faststart', 'dubbed.mp4',
+          ];
+        } else if (hasBothDurs && audioDur > videoDur + 0.15 && effectiveMode === 'trim-audio') {
+          policySummary = `Narration trimmed from ${audioDur.toFixed(1)}s to ${videoDur.toFixed(1)}s to match video length (explicit trim selected).`;
+          log(`[DUB] ${policySummary}`);
+          setBusy(true, 'Trimming voiceover to video...', `Capping audio at ${videoDur.toFixed(1)}s...`, 35);
+          muxArgs = [
+            '-i', vIn, '-i', aIn,
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-c:v', 'copy', '-c:a', 'aac', '-ar', '44100', '-ac', '2',
+            '-t', videoDur.toFixed(3), '-movflags', '+faststart', 'dubbed.mp4',
+          ];
+        } else {
+          policySummary = hasBothDurs
+            ? `Voiceover (${audioDur.toFixed(1)}s) aligned to video (${videoDur.toFixed(1)}s).`
+            : 'Voiceover muxed with video.';
+          log(`[DUB] ${policySummary}`);
+          setBusy(true, 'Applying voiceover track...', 'Muxing audio with video locally...', 30);
+          muxArgs = [
+            '-i', vIn, '-i', aIn,
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-c:v', 'copy', '-c:a', 'aac', '-ar', '44100', '-ac', '2',
+          ];
+          if (Number.isFinite(videoDur) && videoDur > 0) {
+            muxArgs.push('-t', videoDur.toFixed(3));
+          }
+          muxArgs.push('-movflags', '+faststart', 'dubbed.mp4');
+        }
+
         const code = await ffmpeg.exec(muxArgs);
         if (code !== 0) throw new Error(`Audio mux exited with code ${code}`);
         const outData = await ffmpeg.readFile('dubbed.mp4');
-        presentEditedVideo(new Blob([outData], { type: 'video/mp4' }), 'vidhak-dubbed.mp4', 'Voiceover applied — playing in Edited Preview.');
+        presentEditedVideo(new Blob([outData], { type: 'video/mp4' }), 'vidhak-dubbed.mp4', policySummary);
+        appendMessage('ai', policySummary);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`[ERR] Dubbing failed: ${msg}`);
