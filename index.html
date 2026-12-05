@@ -2092,11 +2092,14 @@
           normalizeLoudness: Boolean($('normalizeAudioCheck')?.checked),
           viewingTab: activeTab,
           hasEditedPreview: Boolean(editedUrl),
-          autoScan: lastScanReport || null,
+          autoScan: lastScanReport ? {
+            silences: (lastScanReport.silencesFound || []).slice(0, 5),
+            keepClips: (lastScanReport.suggestedKeepClips || []).slice(0, 6),
+          } : null,
           transcript: transcriptData ? {
-            text: transcriptData.text,
+            text: String(transcriptData.text || '').slice(0, 600),
             segments: Array.isArray(transcriptData.segments)
-              ? transcriptData.segments.slice(0, 60).map((s) => ({ start: s.start, end: s.end, text: s.text }))
+              ? transcriptData.segments.slice(0, 20).map((s) => ({ start: Number((s.start || 0).toFixed(1)), end: Number((s.end || 0).toFixed(1)), text: String(s.text || '').slice(0, 100) }))
               : [],
           } : null,
         } : { videoLoaded: false };
