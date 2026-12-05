@@ -861,18 +861,6 @@
                   <option value="pad">Fit (Bars)</option>
                 </select>
               </div>
-              <div class="time-pill">
-                <span>Speed</span>
-                <select id="speedSelect" aria-label="Playback and export speed">
-                  <option value="0.75">0.75x</option>
-                  <option value="1" selected>1.0x</option>
-                  <option value="1.25">1.25x</option>
-                </select>
-              </div>
-              <label class="time-pill" style="cursor:pointer" title="Normalize output loudness around -14 LUFS via FFmpeg loudnorm">
-                <input type="checkbox" id="normalizeAudioCheck" style="accent-color:var(--mint)" />
-                <span>-14 LUFS</span>
-              </label>
             </div>
 
             <div class="trim-group">
@@ -1037,7 +1025,7 @@
       </div>
 
       <form class="chat-form" id="chatForm">
-        <input class="chat-input" id="chatInput" type="text" placeholder="Ask to cut silences, build a story, or change ratio..." autocomplete="off" />
+        <input class="chat-input" id="chatInput" type="text" placeholder="Cut silences, story arc, or 9:16..." autocomplete="off" />
         <button class="btn" id="queuePromptBtn" type="button" title="Add prompt to queue to run next">Queue</button>
         <button class="btn btn--amber" id="sendChatBtn" type="submit">Send Now</button>
       </form>
@@ -1416,6 +1404,16 @@
         videoPlayer.hidden = false;
         videoPlayer.src = targetUrl;
         videoPlayer.load();
+        videoPlayer.addEventListener('loadedmetadata', () => {
+          const dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? Number(videoPlayer.duration.toFixed(1)) : 0;
+          if (dur > 0) {
+            const curS = Math.max(0, Math.min(dur, parseFloat($('startSec').value) || 0));
+            const curE = Math.max(curS + 0.1, Math.min(dur, parseFloat($('endSec').value) || dur));
+            $('startSec').value = curS.toFixed(1);
+            $('endSec').value = curE.toFixed(1);
+            syncScrubberUI();
+          }
+        }, { once: true });
       }
     }
 
@@ -1986,8 +1984,9 @@
       const dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? Math.round(videoPlayer.duration) : 60;
       const lang = $('targetLangSelect')?.value || 'English';
       const targetWords = Math.max(20, Math.min(160, Math.round(dur * 2.0)));
-      const prompt = `Write a clear, natural, continuous spoken narration script of about ${targetWords} words in ${lang} for a ${dur}-second video (no timestamps, no bullet points, no stage brackets). Also provide an English spoken equivalent in englishSpeakText.`;
-      await sendChat(prompt);
+      const visiblePrompt = `Generate a spoken narration script in ${lang} for this ${dur}-second video.`;
+      const hiddenDirective = `Write a clear, natural, continuous spoken narration script of about ${targetWords} words in ${lang} for a ${dur}-second video (no timestamps, no bullet points, no stage brackets). Also provide an English spoken equivalent in englishSpeakText.`;
+      await sendChat(visiblePrompt, hiddenDirective);
     });
 
     $('translateScriptBtn').addEventListener('click', async () => {
@@ -2304,11 +2303,12 @@
       return div;
     }
 
-    async function sendChat(promptText) {
+    async function sendChat(promptText, directiveText = '') {
       const text = promptText.trim();
       if (!text || isBusy) return;
+      const apiContent = String(directiveText || '').trim() || text;
       appendMessage('user', text);
-      chatHistory.push({ role: 'user', content: text });
+      chatHistory.push({ role: 'user', content: apiContent });
       chatInput.value = '';
       sendChatBtn.disabled = true;
 
@@ -2323,7 +2323,7 @@
           selectedAspectRatio: selectedRatio,
           fitMode: $('fitMode').value,
           speed: Number($('speedSelect')?.value || 1),
-          normalizeLoudness: Boolean($('normalizeAudioCheck')?.checked),
+          normalizeLoudness: Boolean($('normalizeAudioCb')?.checked),
           viewingTab: activeTab,
           hasEditedPreview: Boolean(editedUrl),
           autoScan: lastScanReport ? {
@@ -2435,7 +2435,7 @@
         log(`[SAMPLE] Loaded vidhak-sample.mp4 (${(blob.size / 1048576).toFixed(2)} MB) instantly.`);
         const showSampleSummary = () => {
           const d = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? `${videoPlayer.duration.toFixed(1)}s` : 'clip';
-          const dims = (videoPlayer.videoWidth && videoPlayer.videoHeight) ? ` (${videoPlayer.videoWidth}×${videoPlayer.videoHeight})` : '';
+          const dims = (videoPlayer.videoWidth && videoPlayer.videoHeight) ? `, ${videoPlayer.videoWidth}×${videoPlayer.videoHeight}` : '';
           appendMessage('ai', `Sample clip loaded (${d}${dims}). Smart Scan is checking for silences and framing—try dragging the trim handles, clicking Transcribe, or asking me to Cut silences!`);
         };
         if (videoPlayer.readyState >= 1) showSampleSummary();
