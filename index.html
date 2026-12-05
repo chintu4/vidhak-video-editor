@@ -3489,6 +3489,12 @@
     }
 
     const vidhak = {
+      status(msg) {
+        const clean = String(msg || '').trim();
+        if (!clean) return;
+        window.vidhakStatus?.upsertTask('vidhak-sdk', clean, 'Live step', null);
+        log(`[STEP] ${clean}`);
+      },
       open(file = 'INPUT_FILE') {
         return {
           file,
@@ -3687,8 +3693,39 @@
         throw new Error('Blocked unsafe identifier in generated vidhak script.');
       }
 
+      function compileVidhakStatusComments(src) {
+        let depth = 0;
+        let inStr = null;
+        let esc = false;
+        const outLines = [];
+        for (const line of String(src).split(/\r?\n/)) {
+          const trimmed = line.trim();
+          if (depth === 0 && !inStr && /^\/\/\s*>\s*(.+)$/.test(trimmed)) {
+            const label = trimmed.replace(/^\/\/\s*>\s*/, '').trim();
+            outLines.push(`vidhak.status(${JSON.stringify(label)});`);
+            continue;
+          }
+          for (let i = 0; i < line.length; i++) {
+            const ch = line[i];
+            if (inStr) {
+              if (esc) { esc = false; }
+              else if (ch === '\\') { esc = true; }
+              else if (ch === inStr) { inStr = null; }
+            } else {
+              if (ch === '/' && line[i + 1] === '/') break;
+              if (ch === "'" || ch === '"' || ch === '`') { inStr = ch; }
+              else if (ch === '(' || ch === '[' || ch === '{') { depth++; }
+              else if (ch === ')' || ch === ']' || ch === '}') { depth = Math.max(0, depth - 1); }
+            }
+          }
+          outLines.push(line);
+        }
+        return outLines.join('\n');
+      }
+
+      const compiledCode = compileVidhakStatusComments(code);
       window.vidhakStatus?.upsertTask('vidhak-sdk', 'Running vidhak script', 'Executing abstracted pipeline...', 15);
-      const runner = new Function('vidhak', `return (async () => { "use strict";\n${code}\n})();`);
+      const runner = new Function('vidhak', `return (async () => { "use strict";\n${compiledCode}\n})();`);
       await runner(vidhak);
       window.vidhakStatus?.finishTask('vidhak-sdk', 'vidhak pipeline completed.');
     }
