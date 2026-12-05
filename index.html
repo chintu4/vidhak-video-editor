@@ -3769,7 +3769,15 @@
       },
 
       async parallel(tasks) {
-        const list = Array.isArray(tasks) ? tasks : [];
+        if (!Array.isArray(tasks) || tasks.length === 0) {
+          throw new VidhakError('agent', 'parallel', 'parallel() expects a non-empty array of promises.');
+        }
+        for (const item of tasks) {
+          if (!item || typeof item.then !== 'function') {
+            throw new VidhakError('agent', 'parallel', 'parallel() items must be Promises/thenables (not raw functions or non-promises).');
+          }
+        }
+        const list = tasks;
         const id = 'vidhak-parallel';
         window.vidhakStatus?.upsertTask(id, `Running ${list.length} parallel tasks`, 'Non-blocking async batch', 20);
         try {
@@ -3900,16 +3908,60 @@
       },
 
       trim(start, end) { return { op: 'trim', start: Math.max(0, Number(start) || 0), end: Math.max(0.1, Number(end) || 10) }; },
-      reframe(ratio = '9:16', fit = 'crop') { return { op: 'reframe', ratio, fit }; },
-      speed(rate = 1) { return { op: 'speed', rate: Number(rate) || 1 }; },
-      loudnorm(lufs = -14) { return { op: 'loudnorm', lufs: Number(lufs) || -14 }; },
-      cutSilences(clips) { return { op: 'stitch', clips: Array.isArray(clips) ? clips : [] }; },
-      stitch(clips) { return { op: 'stitch', clips: Array.isArray(clips) ? clips : [] }; },
-      muxAudio(audio) { return { op: 'muxAudio', audio }; },
+      reframe(ratio = '9:16', fit = 'crop') {
+        const validRatios = ['original', '9:16', '16:9', '1:1', '4:5'];
+        const validFits = ['crop', 'pad'];
+        if (!validRatios.includes(String(ratio))) {
+          throw new VidhakError('agent', 'reframe', `Invalid aspect ratio "${String(ratio)}". Expected one of ${validRatios.join(', ')}.`);
+        }
+        if (!validFits.includes(String(fit))) {
+          throw new VidhakError('agent', 'reframe', `Invalid fit mode "${String(fit)}". Expected "crop" or "pad".`);
+        }
+        return { op: 'reframe', ratio: String(ratio), fit: String(fit) };
+      },
+      speed(rate = 1) {
+        const n = Number(rate);
+        if (!Number.isFinite(n) || n <= 0) {
+          throw new VidhakError('agent', 'speed', `Invalid speed rate "${String(rate)}". Expected a positive finite number.`);
+        }
+        return { op: 'speed', rate: n };
+      },
+      loudnorm(lufs = -14) {
+        const n = Number(lufs);
+        if (!Number.isFinite(n)) {
+          throw new VidhakError('agent', 'loudnorm', `Invalid loudness target "${String(lufs)}". Expected a finite number (e.g. -14).`);
+        }
+        return { op: 'loudnorm', lufs: n };
+      },
+      cutSilences(clips) {
+        if (!Array.isArray(clips)) {
+          throw new VidhakError('agent', 'cutSilences', 'cutSilences() expects an array of clip ranges.');
+        }
+        return { op: 'stitch', clips };
+      },
+      stitch(clips) {
+        if (!Array.isArray(clips)) {
+          throw new VidhakError('agent', 'stitch', 'stitch() expects an array of clip ranges.');
+        }
+        return { op: 'stitch', clips };
+      },
+      muxAudio(audio) {
+        if (!audio || (typeof audio === 'object' && typeof audio.then === 'function')) {
+          throw new VidhakError('agent', 'muxAudio', 'muxAudio() requires resolved audio bytes (did you forget await before vidhak.tts(...)?).');
+        }
+        return { op: 'muxAudio', audio };
+      },
       fade(type = 'both', sec = 0.5) {
-        const d = Math.max(0.1, Math.min(3.0, Number(sec) || 0.5));
-        const mode = ['in', 'out', 'both'].includes(String(type)) ? String(type) : 'both';
-        return { op: 'fade', mode, sec: d };
+        const validModes = ['in', 'out', 'both'];
+        if (!validModes.includes(String(type))) {
+          throw new VidhakError('agent', 'fade', `Invalid fade mode "${String(type)}". Expected "in", "out", or "both".`);
+        }
+        const secNum = Number(sec);
+        if (!Number.isFinite(secNum) || secNum <= 0) {
+          throw new VidhakError('agent', 'fade', `Invalid fade duration "${String(sec)}". Expected a positive number of seconds.`);
+        }
+        const d = Math.max(0.1, Math.min(3.0, secNum));
+        return { op: 'fade', mode: String(type), sec: d };
       },
       effect(name, opts = {}) {
         return { op: 'effect', name: String(name || 'clean').toLowerCase(), opts: opts || {} };
@@ -3933,11 +3985,22 @@
         return await vidhak.tts(text, opts);
       },
       cutRanges(ranges = []) {
-        const list = (Array.isArray(ranges) ? ranges : [])
+        if (!Array.isArray(ranges) || ranges.length === 0) {
+          throw new VidhakError('agent', 'cutRanges', 'cutRanges() expects a non-empty array of { start, end } ranges.');
+        }
+        const list = ranges
           .map((r) => {
-            const s = Math.max(0, Number(r?.start ?? r?.[0] ?? 0) || 0);
-            const e = Math.max(s + 0.15, Number(r?.end ?? r?.[1] ?? (s + 3)) || (s + 3));
-            return { start: Number(s.toFixed(2)), end: Number(e.toFixed(2)), note: r?.note || 'Cut segment' };
+            if (!r || typeof r !== 'object') {
+              throw new VidhakError('agent', 'cutRanges', 'Each range in cutRanges() must be an object with start and end numbers.');
+            }
+            const rawS = Number(r.start ?? r[0]);
+            const rawE = Number(r.end ?? r[1]);
+            if (!Number.isFinite(rawS) || !Number.isFinite(rawE) || rawE <= rawS) {
+              throw new VidhakError('agent', 'cutRanges', 'Each range in cutRanges() must have finite numbers with end > start.');
+            }
+            const s = Math.max(0, rawS);
+            const e = Math.max(s + 0.15, rawE);
+            return { start: Number(s.toFixed(2)), end: Number(e.toFixed(2)), note: r.note || 'Cut segment' };
           })
           .filter((r) => r.end > r.start + 0.05);
         return { op: 'cutRanges', ranges: list };
@@ -4484,6 +4547,11 @@
             throw new VidhakError('agent', 'sandbox', 'Blocked unsafe identifier, import(), or property in generated vidhak script.');
           }
 
+          const barePipeCalls = (codeNoComments.match(/\bvidhak\.pipe\s*\(/g) || []).length;
+          const chainedExportCalls = (codeNoComments.match(/\bvidhak\.pipe\s*\([\s\S]*?\)\s*\.\s*export\s*\(/g) || []).length;
+          if (barePipeCalls > 0 && barePipeCalls !== chainedExportCalls) {
+            throw new VidhakError('agent', 'pipe', 'Every vidhak.pipe(...) call must chain .export(...) — combine ops into one pipe().export(...) pipeline.');
+          }
           const compiledCode = compileVidhakStatusComments(code);
           window.vidhakStatus?.upsertTask('vidhak-sdk', attempt > 0 ? 'Running repaired vidhak script' : 'Running vidhak script', 'Executing abstracted pipeline...', 15);
           const sdk = (typeof vidhak !== 'undefined') ? vidhak : window.vidhak;
