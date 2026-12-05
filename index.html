@@ -703,6 +703,19 @@
                   <option value="pad">Fit (Bars)</option>
                 </select>
               </div>
+              <div class="time-pill">
+                <span>Speed</span>
+                <select id="speedSelect" aria-label="Playback and export speed">
+                  <option value="0.75">0.75x</option>
+                  <option value="1" selected>1.0x</option>
+                  <option value="1.25">1.25x</option>
+                  <option value="1.5">1.5x</option>
+                </select>
+              </div>
+              <label class="time-pill" style="cursor:pointer" title="Normalize output loudness around -14 LUFS via FFmpeg loudnorm">
+                <input type="checkbox" id="normalizeAudioCheck" style="accent-color:var(--mint)" />
+                <span>-14 LUFS</span>
+              </label>
             </div>
 
             <div class="trim-group">
@@ -2075,6 +2088,8 @@
           resolution: videoPlayer.videoWidth ? `${videoPlayer.videoWidth}x${videoPlayer.videoHeight}` : 'unknown',
           selectedAspectRatio: selectedRatio,
           fitMode: $('fitMode').value,
+          speed: Number($('speedSelect')?.value || 1),
+          normalizeLoudness: Boolean($('normalizeAudioCheck')?.checked),
           viewingTab: activeTab,
           hasEditedPreview: Boolean(editedUrl),
           autoScan: lastScanReport || null,
@@ -3037,6 +3052,47 @@
     }
 
     registerWebMcpTools();
+
+    $('speedSelect')?.addEventListener('change', () => {
+      const sp = parseFloat($('speedSelect')?.value || '1') || 1;
+      videoPlayer.playbackRate = sp;
+      log(`[NLE] Preview playback speed set to ${sp}x.`);
+    });
+
+    function validateCopilotFfmpegArgs(args) {
+      if (!Array.isArray(args) || args.length < 3) {
+        return 'Invalid ffmpegArgs: expected non-empty argument array.';
+      }
+      if (!args.includes('INPUT_FILE')) {
+        return 'Invalid ffmpegArgs: missing INPUT_FILE placeholder.';
+      }
+      const lastArg = String(args[args.length - 1] || '');
+      if (!lastArg || lastArg.startsWith('-')) {
+        return 'Invalid ffmpegArgs: missing output filename at end of args.';
+      }
+      const forbiddenTokens = ['file://', 'http://', 'https://', '/etc/', '/proc/'];
+      for (const tok of args) {
+        const s = String(tok);
+        if (forbiddenTokens.some((f) => s.includes(f))) {
+          return `Blocked unsafe token in ffmpegArgs: ${s}`;
+        }
+      }
+      return null;
+    }
+
+    const origAppendMessage = appendMessage;
+    appendMessage = function(role, text, action = null, voiceoverText = null) {
+      if (action && action.type === 'ffmpeg' && Array.isArray(action.ffmpegArgs)) {
+        const validationErr = validateCopilotFfmpegArgs(action.ffmpegArgs);
+        if (validationErr) {
+          log(`[NLE-GUARD] Rejected unsafe/invalid Copilot ffmpegArgs: ${validationErr}`);
+          return origAppendMessage(role, `${text}
+
+*(Command check: ${validationErr})*`, null, voiceoverText);
+        }
+      }
+      return origAppendMessage(role, text, action, voiceoverText);
+    };
   </script>
 </body>
 </html>
