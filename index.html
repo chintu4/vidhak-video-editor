@@ -1547,7 +1547,7 @@
       }
       if (blob) {
         const stackedFile = new File([blob], editedFilename, { type: blob.type || 'video/mp4' });
-        if (baseUrl) URL.revokeObjectURL(baseUrl);
+        if (baseUrl && baseUrl !== originalUrl) URL.revokeObjectURL(baseUrl);
         baseFile = stackedFile;
         baseUrl = URL.createObjectURL(stackedFile);
         setHidden('resetOriginalBtn', !originalFile);
@@ -4046,6 +4046,7 @@
         const rawFlat = (Array.isArray(ops) ? ops.flat(Infinity) : []).filter(Boolean);
         const cleanOpsPromise = Promise.all(rawFlat.map((o) => Promise.resolve(o)));
         let cleanOps = [];
+        let stagedClipDurationSec = null;
 
         async function detectHasAudioStream(fileObj, hasExternalAudio) {
           if (hasExternalAudio) return true;
@@ -4116,7 +4117,7 @@
             let needAr48k = false;
             let skippedAudioFilters = false;
             const canProcessAudio = Boolean(hasAudio || audioName);
-            const maxDur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : null;
+            const maxDur = (typeof stagedClipDurationSec === 'number' && Number.isFinite(stagedClipDurationSec) && stagedClipDurationSec > 0) ? stagedClipDurationSec : (Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : null);
 
             const effDur = (trimStart !== null && trimEnd !== null) ? Math.max(0.5, trimEnd - trimStart) : maxDur;
 
@@ -4224,9 +4225,15 @@
                   originalFile = baseFile;
                   originalUrl = baseUrl;
                 }
-                if (baseUrl) URL.revokeObjectURL(baseUrl);
+                if (baseUrl && baseUrl !== originalUrl) URL.revokeObjectURL(baseUrl);
                 baseFile = stagedFile;
                 baseUrl = URL.createObjectURL(stagedFile);
+                try {
+                  const measuredStitchedDur = await vidhak.getDuration(stagedFile);
+                  if (Number.isFinite(measuredStitchedDur) && measuredStitchedDur > 0) {
+                    stagedClipDurationSec = measuredStitchedDur;
+                  }
+                } catch {}
               }
               cleanOps = remainingOps;
             }
