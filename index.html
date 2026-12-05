@@ -639,6 +639,9 @@
       flex-direction: column;
       gap: 6px;
     }
+    .queue-bar[hidden] {
+      display: none !important;
+    }
     .queue-head {
       display: flex;
       align-items: center;
@@ -3260,8 +3263,10 @@
       const list = $('promptQueueList');
       const countEl = $('queueCountLabel');
       if (!bar || !list || !countEl) return;
+      const isEmpty = promptQueue.length === 0;
       countEl.textContent = `Queued commands (${promptQueue.length})`;
-      bar.hidden = promptQueue.length === 0;
+      bar.hidden = isEmpty;
+      bar.style.display = isEmpty ? 'none' : '';
       list.innerHTML = '';
 
       promptQueue.forEach((itemText, idx) => {
