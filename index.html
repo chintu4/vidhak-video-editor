@@ -3576,6 +3576,9 @@
           appendMessage('ai', clean);
         }
       },
+      async captureFrames(timestamps = [], reason = '') {
+        return this.captureCriticalFrames(timestamps, reason);
+      },
       async captureCriticalFrames(timestamps = [], reason = '') {
         const missionReason = String(reason || '').trim().toLowerCase();
         const allowedReason = /frame|framing|crop|reframe|9:16|text|caption|overlay|defect|corrupt|check/.test(missionReason);
