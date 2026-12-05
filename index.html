@@ -1672,9 +1672,7 @@
         await ensureFFmpeg();
         await safeDelete(inName);
         await ffmpeg.writeFile(inName, await fetchFile(baseFile));
-        const storyHasAudio = (typeof videoPlayer?.webkitAudioDecodedByteCount === 'number' && videoPlayer.webkitAudioDecodedByteCount > 0)
-          || Boolean(videoPlayer?.mozHasAudio)
-          || !(typeof videoPlayer?.audioTracks?.length === 'number' && videoPlayer.audioTracks.length === 0);
+        const storyHasAudio = await detectHasAudioStream(baseFile, false);
 
         for (let i = 0; i < clips.length; i++) {
           const c = clips[i];
@@ -3950,9 +3948,10 @@
         return { op: 'cutRanges', ranges };
       },
 
-      async pipe(clip, ops = []) {
+      pipe(clip, ops = []) {
         const rawFlat = (Array.isArray(ops) ? ops.flat(Infinity) : []).filter(Boolean);
-        const cleanOps = await Promise.all(rawFlat.map((o) => Promise.resolve(o)));
+        const cleanOpsPromise = Promise.all(rawFlat.map((o) => Promise.resolve(o)));
+        let cleanOps = [];
 
         async function detectHasAudioStream(fileObj, hasExternalAudio) {
           if (hasExternalAudio) return true;
@@ -4115,6 +4114,7 @@
           },
 
           async export(outputName = 'vidhak-edited.mp4') {
+            cleanOps = await cleanOpsPromise;
             const stitchOp = cleanOps.find((o) => o.op === 'stitch' && Array.isArray(o.clips) && o.clips.length > 0);
             if (stitchOp && cleanOps.length === 1) {
               await runStoryClips({ type: 'story', clips: stitchOp.clips, outputName });
