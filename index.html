@@ -3809,6 +3809,30 @@
           .filter((r) => r.end > r.start + 0.05);
         return { op: 'cutRanges', ranges: list };
       },
+      loop(times = 2, maxDurationSec = null) {
+        const count = Math.max(1, Math.min(30, Math.round(Number(times) || 2)));
+        const dur = (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0)
+          ? Number(videoPlayer.duration)
+          : 7.8;
+        const cap = (typeof maxDurationSec === 'number' && Number.isFinite(maxDurationSec) && maxDurationSec > 0)
+          ? Number(maxDurationSec)
+          : null;
+        const ranges = [];
+        let acc = 0;
+        for (let i = 0; i < count; i++) {
+          let segEnd = dur;
+          if (cap !== null) {
+            const rem = cap - acc;
+            if (rem <= 0.05) break;
+            segEnd = Math.min(dur, rem);
+          }
+          if (segEnd > 0.05) {
+            ranges.push({ start: 0, end: Number(segEnd.toFixed(2)), note: `Loop ${i + 1}/${count}` });
+            acc += segEnd;
+          }
+        }
+        return { op: 'cutRanges', ranges };
+      },
 
       pipe(clip, ops = []) {
         const cleanOps = (Array.isArray(ops) ? ops.flat(Infinity) : []).filter(Boolean);
