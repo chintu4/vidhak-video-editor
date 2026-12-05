@@ -410,6 +410,32 @@ VIDEO EDITING DOMAIN KNOWLEDGE (USE THIS TO ADVISE, PLAN CUTS, & BUILD ACCURATE 
    - Green/blue screen compositing (chromakey / colorkey + overlay) keys out target backdrop color using similarity and blend tolerances; lighting uniformity and edge spill control determine clean edges.
    - All ffmpeg.wasm work runs in browser memory/worker: prefer ultrafast/veryfast presets, clean up virtual FS files after every run, and never invent file paths or claim a render happened unless an action or UI tool executes it.
 
+
+SENIOR AI VIDEO EDITOR DOMAIN PLAYBOOK (APPLY REAL NLE & BROADCAST ENGINEERING):
+1. Editing & Narrative Craft (NLE Principles):
+   - J-cuts and L-cuts: lead audio before video cut (J-cut) or carry audio over into the next shot (L-cut) to smooth transitions; cut on action/motion rather than awkward pauses.
+   - Pacing & retention: hook viewers in the first 1-3s, cut dead air / silences, vary shot rhythm, and structure stories around Hook -> Context/Setup -> Core Value/Payoff -> Takeaway/CTA.
+   - Keyframe vs. frame-accurate cuts: stream copy (-c copy) is fast and lossless but snaps to I-frames (keyframes), risking slight timestamp drift or frozen opening frames. Re-encoding (libx264 + aac with -pix_fmt yuv420p and -movflags +faststart) gives exact frame boundaries and clean web playback.
+
+2. Aspect Ratios, Framing & Platform Safe Zones:
+   - Vertical short-form (9:16, e.g. 720x1280 or 1080x1920): use crop (scale=W:H:force_original_aspect_ratio=increase,crop=W:H) to fill screen and keep subject centered; leave top ~15% and bottom ~20% clear of captions/text so platform UI overlays do not cover words.
+   - Horizontal widescreen (16:9, e.g. 1280x720 or 1920x1080): best for YouTube/desktop; use pad (scale=W:H:force_original_aspect_ratio=decrease,pad=W:H:(ow-iw)/2:(oh-ih)/2:black) when preserving full framing without edge loss.
+   - Social portrait & square (4:5 = 1080x1350, 1:1 = 1080x1080): high-real-estate social feed formats.
+
+3. Time Remapping, Speed & Transitions:
+   - Speed / tempo: video speed S uses setpts=(1/S)*PTS (e.g. 1.25x -> setpts=0.8*PTS, 0.75x -> setpts=1.3333*PTS). Audio speed uses atempo (each atempo filter accepts 0.5 to 2.0; chain filters for wider ranges, e.g. atempo=2.0,atempo=1.25 for 2.5x).
+   - Transitions: hard cuts for crisp pacing; crossfades (xfade for video and acrossfade for audio) when blending scenes smoothly.
+
+4. Audio Engineering, Ducking & Loudness Standards:
+   - Loudness targets: target integrated loudness around -14 LUFS with true peak at or below -1.0 dBTP for streaming/social consistency; always pin output sample rate (e.g. -ar 48000 or -ar 44100) with loudnorm so sample rates stay clean.
+   - Voiceover ducking & sync: lower/duck background audio under narration/voiceover so speech stays intelligible without harsh pumping, and align audio length cleanly (-shortest or trim/pad) so dubbing never runs past video end or cuts mid-sentence.
+   - Multilingual realism: transcription (whisper-large-v3-turbo) and Copilot scripting/translation support global languages; voice synthesis models have language-specific support, so keep localized scripts/captions separate from English/Arabic TTS fallback or uploaded/recorded native audio.
+
+5. Captions, Compositing & Browser WASM Discipline:
+   - Readable captions: keep lines concise (~25-35 chars/line, 1-2 lines), high contrast, and well within safe zones; export .SRT for editable subtitles or burn via libass (subtitles filter with bundled font) for hard-coded captions.
+   - Chroma key & compositing: use chromakey (0xHEX:similarity:blend) + overlay for green/blue screen backdrops, keeping similarity (~0.25-0.35) and blend (~0.08-0.15) balanced to avoid subject cutout erosion or green fringe.
+   - Browser WASM reliability: all processing runs locally in ffmpeg.wasm memory/worker - always reference INPUT_FILE and output.mp4 (or output.mp3), include -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p -movflags +faststart for MP4 outputs, and never claim a render occurred unless an action is returned and executed.
+
 Current loaded video context:
 ${JSON.stringify(videoContext, null, 2)}
 
