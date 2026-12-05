@@ -1258,6 +1258,7 @@
       $('trimBtn').disabled = busy;
       $('transcribeBtn').disabled = busy;
       if ($('suggestApplyBtn')) $('suggestApplyBtn').disabled = busy;
+      if ($('resetOriginalBtn')) $('resetOriginalBtn').disabled = busy;
       $('applyDubBtn').disabled = busy;
       sendChatBtn.disabled = busy;
     }
@@ -1484,7 +1485,7 @@
         transcriptData = null;
         setHidden('transcriptCard', true);
       } else {
-        setHidden('resetOriginalBtn', !originalFile);
+        setHidden('resetOriginalBtn', !originalFile || baseFile === originalFile);
       }
 
       setHidden(dropzone, true);
@@ -1506,10 +1507,17 @@
       tabEdited.disabled = false;
       downloadBtn.hidden = false;
       if ($('exportWebmBtn')) $('exportWebmBtn').hidden = false;
-      useEditedAsBaseBtn.hidden = false;
-      if (originalFile && blob) {
+      useEditedAsBaseBtn.hidden = true;
+      if (!originalFile && baseFile) {
+        originalFile = baseFile;
+        originalUrl = baseUrl;
+      }
+      if (blob) {
         const stackedFile = new File([blob], editedFilename, { type: blob.type || 'video/mp4' });
-        setBaseFile(stackedFile, true);
+        if (baseUrl) URL.revokeObjectURL(baseUrl);
+        baseFile = stackedFile;
+        baseUrl = URL.createObjectURL(stackedFile);
+        setHidden('resetOriginalBtn', !originalFile);
       }
       showTab('edited');
       videoPlayer.addEventListener('loadedmetadata', () => {
@@ -2182,7 +2190,9 @@
 
     $('resetOriginalBtn')?.addEventListener('click', () => {
       if (!originalFile || isBusy) return;
-      setBaseFile(originalFile, false);
+      const restored = originalFile;
+      setBaseFile(restored, false);
+      showTab('original');
       appendMessage('ai', 'Restored the original video clip.');
     });
 
@@ -2563,9 +2573,8 @@
         boxed: "FontName=DejaVu Sans,FontSize=18,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BackColour=&H99000000,BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginV=24",
       };
       const forceStyle = styleMap[styleKey] || styleMap.reels;
-      const useEditedSource = Boolean(editedBlob && (activeTab === 'edited' || useEditedAsBaseBtn?.dataset.autoChain === '1'));
-      const sourceFile = useEditedSource
-        ? new File([editedBlob], editedFilename || 'edited.mp4', { type: 'video/mp4' })
+      const sourceFile = editedBlob
+        ? new File([editedBlob], editedFilename || 'edited.mp4', { type: editedBlob.type || 'video/mp4' })
         : baseFile;
       if (!useEditedSource && editedBlob) {
         log('[EDIT] Rendering from Original source (previous edit stays under Edited Preview; click Keep Edited as Base to chain onto it).');
