@@ -1672,6 +1672,9 @@
         await ensureFFmpeg();
         await safeDelete(inName);
         await ffmpeg.writeFile(inName, await fetchFile(baseFile));
+        const storyHasAudio = (typeof videoPlayer?.webkitAudioDecodedByteCount === 'number' && videoPlayer.webkitAudioDecodedByteCount > 0)
+          || Boolean(videoPlayer?.mozHasAudio)
+          || !(typeof videoPlayer?.audioTracks?.length === 'number' && videoPlayer.audioTracks.length === 0);
 
         for (let i = 0; i < clips.length; i++) {
           const c = clips[i];
@@ -1685,13 +1688,13 @@
 
           const partArgs = ['-ss', String(s), '-to', String(e), '-i', inName];
           if (vf) partArgs.push('-vf', vf);
-          partArgs.push(
-            '-af', 'aresample=async=1:first_pts=0',
-            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
-            '-pix_fmt', 'yuv420p', '-r', '30',
-            '-c:a', 'aac', '-ar', '44100', '-ac', '2',
-            '-movflags', '+faststart', part
-          );
+          partArgs.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p', '-r', '30');
+          if (storyHasAudio) {
+            partArgs.push('-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', '-ar', '44100', '-ac', '2');
+          } else {
+            partArgs.push('-an');
+          }
+          partArgs.push('-movflags', '+faststart', part);
           const code = await ffmpeg.exec(partArgs);
           if (code !== 0) throw new Error(`Failed rendering clip ${i + 1}`);
         }
@@ -3947,8 +3950,9 @@
         return { op: 'cutRanges', ranges };
       },
 
-      pipe(clip, ops = []) {
-        const cleanOps = (Array.isArray(ops) ? ops.flat(Infinity) : []).filter(Boolean);
+      async pipe(clip, ops = []) {
+        const rawFlat = (Array.isArray(ops) ? ops.flat(Infinity) : []).filter(Boolean);
+        const cleanOps = await Promise.all(rawFlat.map((o) => Promise.resolve(o)));
 
         async function detectHasAudioStream(fileObj, hasExternalAudio) {
           if (hasExternalAudio) return true;
@@ -4073,7 +4077,12 @@
             if (audioName) args.push('-i', audioName);
             if (vf.length) args.push('-vf', vf.join(','));
             if (af.length && canProcessAudio) args.push('-af', af.join(','));
-            if (audioName) args.push('-map', '0:v:0', '-map', '1:a:0', '-shortest');
+            if (audioName) {
+              args.push('-map', '0:v:0', '-map', '1:a:0');
+              if (effDur && Number.isFinite(effDur) && effDur > 0) {
+                args.push('-t', effDur.toFixed(3));
+              }
+            }
             args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p');
             if (canProcessAudio) {
               args.push('-c:a', 'aac');
@@ -4351,6 +4360,8 @@
           continue;
         }
         let lineQuote = null;
+        let inRegex = false;
+        let inRegexClass = false;
         let esc = false;
         for (let i = 0; i < line.length; i++) {
           const ch = line[i];
@@ -4362,8 +4373,15 @@
             if (esc) { esc = false; }
             else if (ch === '\\') { esc = true; }
             else if (ch === '`') { inTemplate = false; }
+          } else if (inRegex) {
+            if (esc) { esc = false; }
+            else if (ch === '\\') { esc = true; }
+            else if (ch === '[' && !inRegexClass) { inRegexClass = true; }
+            else if (ch === ']' && inRegexClass) { inRegexClass = false; }
+            else if (ch === '/' && !inRegexClass) { inRegex = false; }
           } else {
             if (ch === '/' && line[i + 1] === '/') break;
+            if (ch === '/' && line[i + 1] !== '*' && line[i + 1] !== '/') { inRegex = true; continue; }
             if (ch === "'" || ch === '"') { lineQuote = ch; }
             else if (ch === '`') { inTemplate = true; }
             else if (ch === '(' || ch === '[' || ch === '{') { depth++; }
@@ -4422,9 +4440,12 @@
         window.__vidhakPipelineActive = true;
         if ($('chatCancelBtn')) $('chatCancelBtn').hidden = false;
         try {
-          const codeNoComments = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\r\n]*/g, '$1');
-          const blocked = /\b(window|document|globalThis|self|top|parent|frames|navigator|location|fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|cookie|eval|Function|constructor|prototype|__proto__|this|Worker|SharedWorker)\b|\bimport\s*\(/;
-          if (blocked.test(codeNoComments)) {
+          const codeStripped = code
+            .replace(/\/\*[\s\S]*?\*\//g, '')
+            .replace(/(^|[^:])\/\/[^\r\n]*/g, '$1')
+            .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '""');
+          const blocked = /\b(window|document|globalThis|self|top|parent|frames|navigator|location|fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|cookie|eval|Function|Reflect|Proxy|Object|constructor|prototype|__proto__|this|Worker|SharedWorker)\b|\bimport\s*\(/;
+          if (blocked.test(codeStripped)) {
             throw new VidhakError('agent', 'sandbox', 'Blocked unsafe identifier, import(), or property in generated vidhak script.');
           }
 
