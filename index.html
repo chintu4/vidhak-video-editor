@@ -926,6 +926,7 @@
 
             <div class="trim-group">
               <button class="btn" id="transcribeBtn" type="button">Transcribe</button>
+              <button class="btn btn--amber" id="suggestApplyBtn" type="button" title="Run vidhak.suggest() single suggested op">Suggest &amp; Apply</button>
               <button class="btn" id="useEditedAsBaseBtn" type="button" hidden title="Chain another edit on top of the edited video">Keep Edited as Base</button>
             </div>
           </div>
@@ -1253,6 +1254,7 @@
       }
       $('trimBtn').disabled = busy;
       $('transcribeBtn').disabled = busy;
+      if ($('suggestApplyBtn')) $('suggestApplyBtn').disabled = busy;
       $('applyDubBtn').disabled = busy;
       sendChatBtn.disabled = busy;
     }
@@ -2163,6 +2165,16 @@
       const nextBase = new File([editedBlob], editedFilename, { type: 'video/mp4' });
       setBaseFile(nextBase, false);
       appendMessage('ai', 'Promoted the edited video as your new base clip.');
+    });
+
+    $('suggestApplyBtn').addEventListener('click', async () => {
+      if (!baseFile || isBusy || typeof vidhak?.suggest !== 'function') return;
+      const hint = ($('chatInput')?.value || '').trim();
+      const rec = vidhak.suggest(hint);
+      if (!rec || !rec.op) return;
+      const clip = vidhak.open('INPUT_FILE');
+      vidhak.addConversation(`${rec.title}: ${rec.reason}`);
+      await vidhak.pipe(clip, [rec.op]).export('vidhak-suggested.mp4');
     });
 
     $('transcribeBtn').addEventListener('click', async () => {
