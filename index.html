@@ -3576,6 +3576,79 @@
           appendMessage('ai', clean);
         }
       },
+      async captureCriticalFrames(timestamps = [], reason = '') {
+        const missionReason = String(reason || '').trim().toLowerCase();
+        const allowedReason = /frame|framing|crop|reframe|9:16|text|caption|overlay|defect|corrupt|check/.test(missionReason);
+        if (!allowedReason) {
+          log('[VISION] Skipped frame capture — reason is not a mission-critical framing, text, or defect check.');
+          return [];
+        }
+        if (!videoPlayer || !videoPlayer.src || !videoPlayer.videoWidth || !videoPlayer.videoHeight) {
+          return [];
+        }
+        const dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : 0;
+        const rawTimes = Array.isArray(timestamps) && timestamps.length > 0
+          ? timestamps
+          : [Math.min(dur > 0 ? dur * 0.2 : 0, Math.max(0, videoPlayer.currentTime || 0))];
+        const targets = rawTimes
+          .slice(0, 2)
+          .map((t) => {
+            const num = Number(t);
+            if (!Number.isFinite(num) || num < 0) return 0;
+            return dur > 0 ? Math.min(num, Math.max(0, dur - 0.1)) : num;
+          });
+
+        const id = 'vidhak-vision';
+        window.vidhakStatus?.upsertTask(id, `Capturing ${targets.length} check frame${targets.length > 1 ? 's' : ''}`, reason || 'Mission-critical check', 40);
+        const prevTime = videoPlayer.currentTime || 0;
+        const wasPaused = videoPlayer.paused;
+        try {
+          if (!wasPaused) videoPlayer.pause();
+          const maxW = 512;
+          const scale = Math.min(1, maxW / videoPlayer.videoWidth);
+          const cw = Math.max(64, Math.round(videoPlayer.videoWidth * scale));
+          const ch = Math.max(64, Math.round(videoPlayer.videoHeight * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d');
+          const frames = [];
+
+          for (const sec of targets) {
+            if (Math.abs((videoPlayer.currentTime || 0) - sec) > 0.15) {
+              await new Promise((resolve) => {
+                let done = false;
+                const finish = () => { if (!done) { done = true; clearTimeout(tm); resolve(); } };
+                const tm = setTimeout(finish, 1500);
+                videoPlayer.addEventListener('seeked', finish, { once: true });
+                videoPlayer.currentTime = sec;
+              });
+            }
+            ctx.drawImage(videoPlayer, 0, 0, cw, ch);
+            frames.push({
+              timeSec: Number(sec.toFixed(2)),
+              width: cw,
+              height: ch,
+              dataUrl: canvas.toDataURL('image/jpeg', 0.65),
+            });
+          }
+
+          window.vidhakStatus?.finishTask(id, `Captured ${frames.length} targeted frame${frames.length > 1 ? 's' : ''}.`);
+          log(`[VISION] Captured ${frames.length} frame(s) at [${frames.map((f) => f.timeSec + 's').join(', ')}] for: ${reason}`);
+          return frames;
+        } catch (err) {
+          window.vidhakStatus?.failTask(id, 'Frame capture failed');
+          log(`[VISION-ERR] ${err instanceof Error ? err.message : String(err)}`);
+          return [];
+        } finally {
+          try {
+            if (Math.abs((videoPlayer.currentTime || 0) - prevTime) > 0.15) {
+              videoPlayer.currentTime = prevTime;
+            }
+            if (!wasPaused) videoPlayer.play().catch(() => {});
+          } catch {}
+        }
+      },
       open(file = 'INPUT_FILE') {
         return {
           file,
