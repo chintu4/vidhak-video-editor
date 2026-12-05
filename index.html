@@ -1805,7 +1805,14 @@
     }
 
     async function runVideoEdit(action, labelText) {
-      if (!baseFile || isBusy) return;
+      if (!baseFile) {
+        appendMessage('ai', 'Please load a video clip before running an edit.');
+        return;
+      }
+      if (isBusy) {
+        appendMessage('ai', 'A video task is currently in progress. Wait or click Cancel to stop it.');
+        return;
+      }
       if (action.type === 'vidhak') {
         try {
           await runVidhakAction(action, 0);
@@ -2326,7 +2333,32 @@
         btn.type = 'button';
         btn.className = 'btn btn--amber';
         btn.textContent = `Apply & Preview: ${action.label || 'Run Edit'}`;
-        btn.addEventListener('click', () => runVideoEdit(action, `Applying: ${action.label || 'AI edit'}...`));
+        btn.addEventListener('click', async () => {
+          const planTitle = action.label || 'AI edit';
+          log(`[HITL] Clicked Apply & Preview for "${planTitle}" (baseFile=${Boolean(baseFile)}, isBusy=${Boolean(isBusy)})`);
+          window.vidhakStatus?.upsertTask('vidhak-apply', `Applying: ${planTitle}`, 'Starting edit execution...', 10);
+          if (!baseFile) {
+            appendMessage('ai', 'No video file is loaded right now. Load a sample or upload a video first.');
+            return;
+          }
+          if (isBusy) {
+            appendMessage('ai', 'Another video operation is already running. Click Cancel in chat or wait for it to finish.');
+            return;
+          }
+          const origLabel = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = `Running: ${planTitle}...`;
+          try {
+            await runVideoEdit(action, `Applying: ${planTitle}...`);
+          } catch (e) {
+            const m = e instanceof Error ? e.message : String(e);
+            log(`[HITL-ERR] ${m}`);
+            appendMessage('ai', `Could not apply edit: ${m}`);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = origLabel;
+          }
+        });
         bar.appendChild(btn);
 
         const reviseBtn = document.createElement('button');
