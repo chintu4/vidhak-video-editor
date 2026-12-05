@@ -1394,6 +1394,36 @@
       try { await ffmpeg.deleteFile(name); } catch {}
     }
 
+    function formatExportFilename(startSec, endSec, ratio = 'original', fallback = 'vidhak-edited.mp4') {
+      if (fallback && fallback.endsWith('.mp3')) return fallback;
+      const ratioTag = (!ratio || ratio === 'original') ? '' : `-${String(ratio).replace(':', 'x')}`;
+      const s = Number(startSec);
+      const e = Number(endSec);
+      if (Number.isFinite(s) && Number.isFinite(e) && e > s) {
+        return `vidhak${ratioTag}-${s.toFixed(1)}-${e.toFixed(1)}.mp4`;
+      }
+      if (ratioTag) {
+        return `vidhak${ratioTag}.mp4`;
+      }
+      return fallback || 'vidhak-edited.mp4';
+    }
+
+    function clampTrimRange(rawStart, rawEnd) {
+      const dur = (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0)
+        ? Number(videoPlayer.duration)
+        : null;
+      let s = Math.max(0, Number(rawStart) || 0);
+      let e = Math.max(s + 0.1, Number(rawEnd) || (dur ?? (s + 5)));
+      if (dur !== null) {
+        s = Math.min(s, Math.max(0, dur - 0.1));
+        e = Math.max(s + 0.1, Math.min(dur, e));
+      }
+      return {
+        start: Number(s.toFixed(1)),
+        end: Number(e.toFixed(1)),
+      };
+    }
+
     function showTab(tab) {
       activeTab = tab;
       codecBanner.hidden = true;
@@ -1815,12 +1845,16 @@
 
         let args;
         if (action.type === 'trim') {
-          const start = Math.max(0, Number(action.start) || 0);
-          const end = Math.max(start + 0.1, Number(action.end) || 10);
+          const clamped = clampTrimRange(action.start, action.end);
+          const start = clamped.start;
+          const end = clamped.end;
           const ratio = action.aspectRatio || selectedRatio;
           const fit = action.fitMode || $('fitMode').value;
-          $('startSec').value = String(start);
-          $('endSec').value = String(end);
+          const syncedName = formatExportFilename(start, end, ratio, action.outputName);
+          action.outputName = syncedName;
+          $('startSec').value = start.toFixed(1);
+          $('endSec').value = end.toFixed(1);
+          syncScrubberUI();
 
           const vf = buildRatioFilter(ratio, fit);
           const canStreamCopy = !vf && (!ratio || ratio === 'original') && getExt(baseFile.name) === 'mp4';
@@ -1851,7 +1885,7 @@
                 if (playable) {
                   presentEditedVideo(
                     copyBlob,
-                    action.outputName || `vidhak-cut-${start}-${end}.mp4`,
+                    syncedName,
                     `Fast stream-copy trim complete (${(copyBlob.size / 1048576).toFixed(2)} MB) — zero re-encode.`
                   );
                   return;
@@ -2158,17 +2192,18 @@
     $('setEndNow').addEventListener('click', () => { $('endSec').value = videoPlayer.currentTime.toFixed(1); });
 
     $('trimBtn').addEventListener('click', () => {
-      const start = Number($('startSec').value);
-      const end = Number($('endSec').value);
-      const ratioTag = selectedRatio === 'original' ? '' : `-${selectedRatio.replace(':', 'x')}`;
+      const clamped = clampTrimRange($('startSec').value, $('endSec').value);
+      const start = clamped.start;
+      const end = clamped.end;
+      const syncedName = formatExportFilename(start, end, selectedRatio);
       runVideoEdit(
         {
           type: 'trim', start, end,
           aspectRatio: selectedRatio,
           fitMode: $('fitMode').value,
-          outputName: `vidhak${ratioTag}-${start}-${end}.mp4`,
+          outputName: syncedName,
         },
-        `Rendering ${start}s → ${end}s...`
+        `Rendering ${start.toFixed(1)}s → ${end.toFixed(1)}s...`
       );
     });
 
@@ -4015,6 +4050,18 @@
             const muxOp = cleanOps.find((o) => o.op === 'muxAudio' && o.audio);
             const audioName = muxOp ? 'vidhak_dub.wav' : null;
             const opNames = cleanOps.map((o) => o.op).join(' + ') || 'render';
+            const trimOp = cleanOps.find((o) => o.op === 'trim');
+            const reframeOp = cleanOps.find((o) => o.op === 'reframe');
+            const activeRatio = reframeOp?.ratio || selectedRatio;
+            if (outputName === 'vidhak-edited.mp4' && (trimOp || (reframeOp && reframeOp.ratio && reframeOp.ratio !== 'original'))) {
+              const clampedRange = trimOp ? clampTrimRange(trimOp.start, trimOp.end) : null;
+              outputName = formatExportFilename(
+                clampedRange ? clampedRange.start : null,
+                clampedRange ? clampedRange.end : null,
+                activeRatio,
+                outputName
+              );
+            }
 
             setBusy(true, `vidhak single-pass: ${opNames}`, 'Compiling fused FFmpeg pipeline...', 10);
             window.vidhakStatus?.upsertTask('vidhak-pipe', `Single-pass render (${opNames})`, 'Detecting audio & compiling graph...', 12);
