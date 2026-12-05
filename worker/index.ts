@@ -132,9 +132,15 @@ export default {
       if (!rawText) {
         return Response.json({ error: 'Voiceover text is required' }, { status: 400, headers: corsHeaders });
       }
-      const allowedVoices = ['troy', 'austin', 'daniel', 'autumn', 'diana', 'hannah'];
-      const requestedVoice = String(body.voice || 'troy').toLowerCase();
-      const voice = allowedVoices.includes(requestedVoice) ? requestedVoice : 'troy';
+      const lang = String(body.language || 'English');
+      const isArabic = /arabic/i.test(lang) || /[\u0600-\u06FF]/.test(rawText);
+      const model = isArabic ? 'canopylabs/orpheus-arabic-saudi' : 'canopylabs/orpheus-v1-english';
+      const englishVoices = ['troy', 'austin', 'daniel', 'autumn', 'diana', 'hannah'];
+      const arabicVoices = ['fahad', 'sultan', 'abdullah', 'lulwa', 'noura', 'aisha'];
+      const requestedVoice = String(body.voice || '').toLowerCase();
+      const voice = isArabic
+        ? (arabicVoices.includes(requestedVoice) ? requestedVoice : 'fahad')
+        : (englishVoices.includes(requestedVoice) ? requestedVoice : 'troy');
       const input = rawText.slice(0, 195);
 
       const upstream = await fetch('https://api.groq.com/openai/v1/audio/speech', {
@@ -144,7 +150,7 @@ export default {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: 'canopylabs/orpheus-v1-english',
+          model,
           voice,
           input,
           response_format: 'wav',
