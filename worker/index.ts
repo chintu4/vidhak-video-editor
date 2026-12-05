@@ -471,7 +471,34 @@ VIDHAK SDK CODE GENERATION (PREFERRED FOR MULTI-STEP EDITS):
 Context: ${JSON.stringify(videoContext)}
 `;
 
-      const models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+      const rawFrames = Array.isArray(body.visionFrames) ? body.visionFrames : [];
+      const safeFrames = rawFrames
+        .slice(0, 2)
+        .filter((f) => typeof f?.dataUrl === 'string' && f.dataUrl.startsWith('data:image/jpeg;base64,') && f.dataUrl.length <= 260000)
+        .map((f) => ({ timeSec: Number(f.timeSec || 0), dataUrl: f.dataUrl }));
+
+      const baseMessages = messages.slice(-6);
+      const formattedMessages = safeFrames.length > 0
+        ? baseMessages.map((m, idx) => {
+            if (idx === baseMessages.length - 1 && m.role === 'user') {
+              return {
+                role: 'user',
+                content: [
+                  { type: 'text', text: String(m.content || '') },
+                  ...safeFrames.map((fr) => ({
+                    type: 'image_url',
+                    image_url: { url: fr.dataUrl },
+                  })),
+                ],
+              };
+            }
+            return m;
+          })
+        : baseMessages;
+
+      const models = safeFrames.length > 0
+        ? ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b']
+        : ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
       let lastStatus = 502;
       let lastError = 'All Groq models failed';
 
@@ -489,7 +516,7 @@ Context: ${JSON.stringify(videoContext)}
             max_completion_tokens: 900,
             messages: [
               { role: 'system', content: systemPrompt },
-              ...messages.slice(-6),
+              ...formattedMessages,
             ],
           }),
         });
