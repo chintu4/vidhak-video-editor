@@ -1807,17 +1807,18 @@
     async function runVideoEdit(action, labelText) {
       if (!baseFile) {
         appendMessage('ai', 'Please load a video clip before running an edit.');
-        return;
+        return false;
       }
       if (isBusy) {
         appendMessage('ai', 'A video task is currently in progress. Wait or click Cancel to stop it.');
-        return;
+        return false;
       }
       if (action.type === 'vidhak') {
         try {
           const execVidhakAction = (typeof runVidhakAction === 'function') ? runVidhakAction : window.runVidhakAction;
           if (typeof execVidhakAction !== 'function') throw new Error('runVidhakAction is not initialized yet.');
           await execVidhakAction(action, 0);
+          return true;
         } catch (err) {
           const errClassifier = (typeof classifyVidhakError === 'function') ? classifyVidhakError : window.classifyVidhakError;
           const vErr = typeof errClassifier === 'function' ? errClassifier(err, 'pipeline') : { route: 'runtime', step: 'pipeline', message: err instanceof Error ? err.message : String(err) };
@@ -1825,22 +1826,24 @@
           log(`[VIDHAK-ERR:${vErr.route}/${vErr.step}] ${vErr.message}`);
           window.vidhakStatus?.failTask('vidhak-sdk', display);
           appendMessage('ai', `${display} Your original video is still loaded.`);
+          return false;
         }
-        return;
       }
       if (action.type === 'story') {
         try {
           await runStoryClips(action);
+          return true;
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           log(`Story error: ${msg}`);
           appendMessage('ai', `Story edit failed: ${msg}. Your original video is still loaded.`);
+          return false;
         }
-        return;
       }
 
       const inName = `input.${getExt(baseFile.name)}`;
       const outName = (action.outputName && action.outputName.endsWith('.mp3')) ? 'output.mp3' : 'output.mp4';
+      let succeeded = false;
 
       setBusy(true, labelText || 'Rendering edited video...', 'Preparing local engine...', 8);
       try {
@@ -1894,7 +1897,7 @@
                     syncedName,
                     `Fast stream-copy trim complete (${(copyBlob.size / 1048576).toFixed(2)} MB) — zero re-encode.`
                   );
-                  return;
+                  return true;
                 }
                 log('Stream-copy cut had non-keyframe/codec boundary — falling back to H.264 re-encode...');
                 await safeDelete(outName);
@@ -1953,6 +1956,7 @@
             `Edited video ready (${(blob.size / 1048576).toFixed(2)} MB) — showing in Edited Preview.`
           );
         }
+        succeeded = true;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`Error: ${msg}`);
@@ -1962,6 +1966,7 @@
         await safeDelete(outName);
         setBusy(false);
       }
+      return succeeded;
     }
 
     const dubPanel = $('dubPanel');
@@ -2339,27 +2344,36 @@
         btn.addEventListener('click', async () => {
           const planTitle = action.label || 'AI edit';
           log(`[HITL] Clicked Apply & Preview for "${planTitle}" (baseFile=${Boolean(baseFile)}, isBusy=${Boolean(isBusy)})`);
-          window.vidhakStatus?.upsertTask('vidhak-apply', `Applying: ${planTitle}`, 'Starting edit execution...', 10);
+          window.vidhakStatus?.upsertTask('vidhak-apply', `Applying: ${planTitle}`, 'Starting edit execution...');
           if (!baseFile) {
+            window.vidhakStatus?.failTask('vidhak-apply', `Not applied: ${planTitle} (no video loaded)`);
             appendMessage('ai', 'No video file is loaded right now. Load a sample or upload a video first.');
             return;
           }
           if (isBusy) {
+            window.vidhakStatus?.failTask('vidhak-apply', `Not applied: ${planTitle} (another edit is running)`);
             appendMessage('ai', 'Another video operation is already running. Click Cancel in chat or wait for it to finish.');
             return;
           }
           const origLabel = btn.textContent;
           btn.disabled = true;
           btn.textContent = `Running: ${planTitle}...`;
+          let applied = false;
           try {
-            await runVideoEdit(action, `Applying: ${planTitle}...`);
+            applied = (await runVideoEdit(action, `Applying: ${planTitle}...`)) === true;
           } catch (e) {
             const m = e instanceof Error ? e.message : String(e);
             log(`[HITL-ERR] ${m}`);
             appendMessage('ai', `Could not apply edit: ${m}`);
+            applied = false;
           } finally {
             btn.disabled = false;
             btn.textContent = origLabel;
+            if (applied) {
+              window.vidhakStatus?.finishTask('vidhak-apply', `Applied: ${planTitle}`);
+            } else {
+              window.vidhakStatus?.failTask('vidhak-apply', `Not applied: ${planTitle}`);
+            }
           }
         });
         bar.appendChild(btn);
