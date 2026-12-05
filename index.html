@@ -3604,6 +3604,16 @@
           appendMessage('ai', clean);
         }
       },
+      setScript(scriptText, englishText = null) {
+        const clean = String(scriptText ?? '').trim().slice(0, 1600);
+        if (!clean) return null;
+        if ($('ttsTextInput')) $('ttsTextInput').value = clean;
+        if (englishText && String(englishText).trim()) {
+          latestEnglishSpeakText = String(englishText).trim().slice(0, 1600);
+        }
+        log(`[VIDHAK-SCRIPT] Staged narration script (${clean.length} chars)`);
+        return clean;
+      },
       suggest(hint = '') {
         const q = String(hint || '').trim().toLowerCase();
         const silences = (typeof lastScanReport !== 'undefined' && Array.isArray(lastScanReport?.silencesFound))
