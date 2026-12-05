@@ -1325,6 +1325,10 @@
           if (!message) return;
           const trimmed = String(message).trim();
           if (trimmed === 'Aborted()' || trimmed === 'Aborted(0)') return;
+          if (window.__vidhakLogTail) {
+            window.__vidhakLogTail.push(trimmed.slice(0, 180));
+            if (window.__vidhakLogTail.length > 12) window.__vidhakLogTail.shift();
+          }
           log(message);
           if (isBusy && (trimmed.includes('time=') || trimmed.includes('frame='))) {
             const tMatch = trimmed.match(/time=(\d+:\d+:\d+\.\d+)/);
@@ -1757,12 +1761,13 @@
       if (!baseFile || isBusy) return;
       if (action.type === 'vidhak') {
         try {
-          await runVidhakAction(action);
+          await runVidhakAction(action, 0);
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          log(`[VIDHAK-ERR] ${msg}`);
-          window.vidhakStatus?.failTask('vidhak-sdk', `Pipeline failed: ${msg}`);
-          appendMessage('ai', `vidhak pipeline failed: ${msg}. Your original video is still loaded.`);
+          const vErr = classifyVidhakError(err, 'pipeline');
+          const display = vErr.userHint || vErr.message;
+          log(`[VIDHAK-ERR:${vErr.route}/${vErr.step}] ${vErr.message}`);
+          window.vidhakStatus?.failTask('vidhak-sdk', display);
+          appendMessage('ai', `${display} Your original video is still loaded.`);
         }
         return;
       }
@@ -3478,7 +3483,69 @@
       },
     };
 
-    // Abstracted vidhak SDK Runtime (parallel scheduler + single-pass FFmpeg compiler + live status)
+    // Abstracted vidhak SDK Runtime (3-route VidhakError + surgical MEMFS + playability probe + 1-retry self-repair)
+    window.__vidhakLogTail = [];
+
+    class VidhakError extends Error {
+      constructor(route, step, message, { stderrTail = '', userHint = '' } = {}) {
+        super(message);
+        this.name = 'VidhakError';
+        this.route = route; // 'agent' | 'transient' | 'user'
+        this.step = step;
+        this.stderrTail = stderrTail;
+        this.userHint = userHint;
+      }
+    }
+
+    function classifyVidhakError(err, step = 'pipeline') {
+      if (err instanceof VidhakError) return err;
+      const msg = err instanceof Error ? err.message : String(err || 'Unknown error');
+      const tail = (window.__vidhakLogTail || []).slice(-8).join(' | ');
+      const lower = `${msg} ${tail}`.toLowerCase();
+
+      if (/oom|out of memory|memory access out of bounds|allocation failed|cannot enlarge memory|abort\(oom\)/.test(lower)) {
+        try { ffmpeg.terminate(); ffmpegReady = false; } catch {}
+        return new VidhakError('user', step, msg, {
+          stderrTail: tail,
+          userHint: 'Browser memory limit reached. Close heavy tabs, trim into a shorter segment, or use a smaller file.',
+        });
+      }
+      if (/abort|cancel|worker terminated/.test(lower)) {
+        return new VidhakError('user', step, msg, {
+          stderrTail: tail,
+          userHint: 'Operation was cancelled.',
+        });
+      }
+      if (/429|502|503|504|failed to fetch|networkerror|timed out|timeout/.test(lower)) {
+        return new VidhakError('transient', step, msg, {
+          stderrTail: tail,
+          userHint: 'Temporary network/API issue. Please try again in a moment.',
+        });
+      }
+      return new VidhakError('agent', step, msg, { stderrTail: tail });
+    }
+
+    function probePlayableVideo(blob, timeoutMs = 6000) {
+      return new Promise((resolve) => {
+        if (!blob || blob.size < 100) return resolve(false);
+        const probe = document.createElement('video');
+        const url = URL.createObjectURL(blob);
+        let settled = false;
+        const finish = (ok) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          URL.revokeObjectURL(url);
+          resolve(ok);
+        };
+        const timer = setTimeout(() => finish(false), timeoutMs);
+        probe.preload = 'metadata';
+        probe.onloadedmetadata = () => finish(Number.isFinite(probe.duration) && probe.duration > 0 && probe.videoWidth > 0);
+        probe.onerror = () => finish(false);
+        probe.src = url;
+      });
+    }
+
     function compileAtempoStages(rate) {
       const stages = [];
       let r = Math.max(0.25, Math.min(4.0, Number(rate) || 1));
@@ -3511,7 +3578,7 @@
               return dur > 0 ? [{ start: 0, end: dur, note: 'Full clip' }] : [];
             } catch (e) {
               window.vidhakStatus?.failTask(id, 'Silence scan failed');
-              throw e;
+              throw classifyVidhakError(e, 'scanSilences');
             }
           },
           async transcribe() {
@@ -3526,7 +3593,7 @@
               return null;
             } catch (e) {
               window.vidhakStatus?.failTask(id, 'Transcription failed');
-              throw e;
+              throw classifyVidhakError(e, 'transcribe');
             }
           },
         };
@@ -3542,7 +3609,7 @@
           return results;
         } catch (e) {
           window.vidhakStatus?.failTask(id, 'Parallel batch failed');
-          throw e;
+          throw classifyVidhakError(e, 'parallel');
         }
       },
 
@@ -3551,23 +3618,38 @@
         if (!clean) return null;
         const id = 'vidhak-tts';
         window.vidhakStatus?.upsertTask(id, 'Synthesizing AI voiceover', opts.voice || 'troy', 35);
-        try {
-          const res = await fetch('/ai-video-editor/api/tts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              text: clean,
-              voice: opts.voice || $('ttsVoiceSelect')?.value || 'troy',
-              language: opts.lang || opts.language || $('targetLangSelect')?.value || 'English',
-            }),
-          });
-          if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
-          const buf = new Uint8Array(await res.arrayBuffer());
-          window.vidhakStatus?.finishTask(id, 'Voiceover audio ready.');
-          return buf;
-        } catch (e) {
-          window.vidhakStatus?.failTask(id, 'Voiceover synthesis failed');
-          throw e;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const res = await fetch('/ai-video-editor/api/tts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                text: clean,
+                voice: opts.voice || $('ttsVoiceSelect')?.value || 'troy',
+                language: opts.lang || opts.language || $('targetLangSelect')?.value || 'English',
+              }),
+            });
+            if (!res.ok) {
+              if ([429, 502, 503, 504].includes(res.status) && attempt === 0) {
+                await new Promise((r) => setTimeout(r, 800));
+                continue;
+              }
+              throw new VidhakError(res.status >= 500 || res.status === 429 ? 'transient' : 'user', 'tts', `TTS HTTP ${res.status}`, {
+                userHint: `Voiceover synthesis failed (HTTP ${res.status}).`,
+              });
+            }
+            const buf = new Uint8Array(await res.arrayBuffer());
+            window.vidhakStatus?.finishTask(id, 'Voiceover audio ready.');
+            return buf;
+          } catch (e) {
+            const vErr = classifyVidhakError(e, 'tts');
+            if (vErr.route === 'transient' && attempt === 0) {
+              await new Promise((r) => setTimeout(r, 800));
+              continue;
+            }
+            window.vidhakStatus?.failTask(id, 'Voiceover synthesis failed');
+            throw vErr;
+          }
         }
       },
 
@@ -3588,11 +3670,16 @@
             let trimStart = null;
             let trimEnd = null;
             let needAr48k = false;
+            const maxDur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : null;
 
             for (const o of cleanOps) {
               if (o.op === 'trim') {
                 trimStart = Math.max(0, Number(o.start) || 0);
                 trimEnd = Math.max(trimStart + 0.1, Number(o.end) || trimStart + 5);
+                if (maxDur !== null) {
+                  trimStart = Math.min(trimStart, Math.max(0, maxDur - 0.2));
+                  trimEnd = Math.min(trimEnd, maxDur);
+                }
               } else if (o.op === 'reframe') {
                 const rf = buildRatioFilter(o.ratio, o.fit || 'crop');
                 if (rf) vf.push(rf);
@@ -3611,7 +3698,7 @@
 
             const args = [];
             if (trimStart !== null && trimEnd !== null) {
-              args.push('-ss', String(trimStart), '-to', String(trimEnd));
+              args.push('-ss', String(Number(trimStart.toFixed(2))), '-to', String(Number(trimEnd.toFixed(2))));
             }
             args.push('-i', inName);
             if (audioName) args.push('-i', audioName);
@@ -3639,6 +3726,7 @@
 
             setBusy(true, `vidhak single-pass: ${opNames}`, 'Compiling fused FFmpeg pipeline...', 10);
             window.vidhakStatus?.upsertTask('vidhak-pipe', `Single-pass render (${opNames})`, 'Compiling filter graph...', 12);
+            window.__vidhakLogTail = [];
             try {
               await ensureFFmpeg();
               await safeDelete(inName);
@@ -3653,18 +3741,41 @@
               window.vidhakStatus?.setDetail('vidhak-pipe', `Executing fused pass (${opNames})`);
 
               const exitCode = await ffmpeg.exec(args);
-              if (exitCode !== 0) throw new Error(`FFmpeg exited with code ${exitCode}`);
+              if (exitCode !== 0) {
+                throw new VidhakError('agent', 'ffmpeg.exec', `FFmpeg exited with code ${exitCode}`, {
+                  stderrTail: window.__vidhakLogTail.slice(-8).join(' | '),
+                });
+              }
+
+              // Surgical MEMFS cleanup: free input & dub buffers BEFORE readFile(outName) to prevent 99% RAM spike
+              await safeDelete(inName);
+              if (audioName) await safeDelete(audioName);
 
               const outData = await ffmpeg.readFile(outName);
-              if (!outData || outData.length < 100) throw new Error('Rendered output was empty.');
+              if (!outData || outData.length < 100) {
+                throw new VidhakError('agent', 'verify', 'Rendered output was empty (<100 bytes).', {
+                  stderrTail: window.__vidhakLogTail.slice(-8).join(' | '),
+                });
+              }
+
               const blob = new Blob([outData], { type: 'video/mp4' });
+              window.vidhakStatus?.setDetail('vidhak-pipe', 'Verifying rendered MP4 playability...');
+              const playable = await probePlayableVideo(blob);
+              if (!playable) {
+                throw new VidhakError('agent', 'verify', 'Rendered MP4 failed playability verification (invalid video stream or 0 duration).', {
+                  stderrTail: window.__vidhakLogTail.slice(-8).join(' | '),
+                });
+              }
+
               presentEditedVideo(
                 blob,
                 outputName,
                 `vidhak single-pass complete (${opNames} · ${(blob.size / 1048576).toFixed(2)} MB).`
               );
-              window.vidhakStatus?.finishTask('vidhak-pipe', `Done — ${opNames} rendered cleanly.`);
+              window.vidhakStatus?.finishTask('vidhak-pipe', `Done — ${opNames} verified and ready.`);
               return blob;
+            } catch (e) {
+              throw classifyVidhakError(e, 'export');
             } finally {
               await safeDelete(inName);
               await safeDelete(outName);
@@ -3678,56 +3789,106 @@
 
     window.vidhak = vidhak;
 
-    async function runVidhakAction(action) {
-      if (Array.isArray(action.ops) && action.ops.length > 0 && !action.code) {
-        const clip = vidhak.open('INPUT_FILE');
-        await vidhak.pipe(clip, action.ops).export(action.outputName || 'vidhak-edited.mp4');
-        return;
-      }
-      const code = String(action.code || '').trim();
-      if (!code) throw new Error('Empty vidhak pipeline.');
-
-      // Strict sandbox allowlist check: forbid DOM, network, storage, and dynamic eval escapes
-      const blocked = /\b(window|document|globalThis|self|fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|cookie|eval|Function|import|Worker|SharedWorker)\b/;
-      if (blocked.test(code)) {
-        throw new Error('Blocked unsafe identifier in generated vidhak script.');
-      }
-
-      function compileVidhakStatusComments(src) {
-        let depth = 0;
-        let inStr = null;
-        let esc = false;
-        const outLines = [];
-        for (const line of String(src).split(/\r?\n/)) {
-          const trimmed = line.trim();
-          if (depth === 0 && !inStr && /^\/\/\s*>\s*(.+)$/.test(trimmed)) {
-            const label = trimmed.replace(/^\/\/\s*>\s*/, '').trim();
-            outLines.push(`vidhak.status(${JSON.stringify(label)});`);
-            continue;
-          }
-          for (let i = 0; i < line.length; i++) {
-            const ch = line[i];
-            if (inStr) {
-              if (esc) { esc = false; }
-              else if (ch === '\\') { esc = true; }
-              else if (ch === inStr) { inStr = null; }
-            } else {
-              if (ch === '/' && line[i + 1] === '/') break;
-              if (ch === "'" || ch === '"' || ch === '`') { inStr = ch; }
-              else if (ch === '(' || ch === '[' || ch === '{') { depth++; }
-              else if (ch === ')' || ch === ']' || ch === '}') { depth = Math.max(0, depth - 1); }
-            }
-          }
-          outLines.push(line);
+    function compileVidhakStatusComments(src) {
+      let depth = 0;
+      let inStr = null;
+      let esc = false;
+      const outLines = [];
+      for (const line of String(src).split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (depth === 0 && !inStr && /^\/\/\s*>\s*(.+)$/.test(trimmed)) {
+          const label = trimmed.replace(/^\/\/\s*>\s*/, '').trim();
+          outLines.push(`vidhak.status(${JSON.stringify(label)});`);
+          continue;
         }
-        return outLines.join('\n');
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (inStr) {
+            if (esc) { esc = false; }
+            else if (ch === '\\') { esc = true; }
+            else if (ch === inStr) { inStr = null; }
+          } else {
+            if (ch === '/' && line[i + 1] === '/') break;
+            if (ch === "'" || ch === '"' || ch === '`') { inStr = ch; }
+            else if (ch === '(' || ch === '[' || ch === '{') { depth++; }
+            else if (ch === ')' || ch === ']' || ch === '}') { depth = Math.max(0, depth - 1); }
+          }
+        }
+        outLines.push(line);
       }
+      return outLines.join('\n');
+    }
 
-      const compiledCode = compileVidhakStatusComments(code);
-      window.vidhakStatus?.upsertTask('vidhak-sdk', 'Running vidhak script', 'Executing abstracted pipeline...', 15);
-      const runner = new Function('vidhak', `return (async () => { "use strict";\n${compiledCode}\n})();`);
-      await runner(vidhak);
-      window.vidhakStatus?.finishTask('vidhak-sdk', 'vidhak pipeline completed.');
+    async function requestCopilotRepair(failedAction, vErr) {
+      const repairPrompt = [
+        `The previous vidhak pipeline failed at step "${vErr.step}": ${vErr.message}`,
+        vErr.stderrTail ? `FFmpeg/stderr tail: ${vErr.stderrTail.slice(0, 400)}` : '',
+        failedAction.code ? `Failed code:\n${String(failedAction.code).slice(0, 700)}` : `Failed ops: ${JSON.stringify(failedAction.ops || [])}`,
+        'Return a fixed JSON action with type "vidhak" using ONLY valid vidhak SDK calls.',
+      ].filter(Boolean).join('\n');
+
+      const res = await fetch('/ai-video-editor/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [...chatHistory.slice(-4), { role: 'user', content: repairPrompt }],
+          conversationSummary: (typeof activeChatSummary === 'string' && activeChatSummary) ? activeChatSummary : null,
+          videoContext: baseFile ? {
+            videoLoaded: true,
+            fileName: baseFile.name,
+            durationSec: Number((videoPlayer.duration || 0).toFixed(2)),
+            resolution: videoPlayer.videoWidth ? `${videoPlayer.videoWidth}x${videoPlayer.videoHeight}` : 'unknown',
+          } : { videoLoaded: false },
+        }),
+      });
+      if (!res.ok) throw new VidhakError('user', 'self-repair', `Copilot repair request failed (HTTP ${res.status}).`);
+      const data = await res.json();
+      if (!data?.action || data.action.type !== 'vidhak') {
+        throw new VidhakError('user', 'self-repair', data?.reply || 'Copilot could not produce a repaired vidhak pipeline.');
+      }
+      return data.action;
+    }
+
+    async function runVidhakAction(action, attempt = 0) {
+      try {
+        if (Array.isArray(action.ops) && action.ops.length > 0 && !action.code) {
+          const clip = vidhak.open('INPUT_FILE');
+          await vidhak.pipe(clip, action.ops).export(action.outputName || 'vidhak-edited.mp4');
+          return;
+        }
+        const code = String(action.code || '').trim();
+        if (!code) throw new VidhakError('agent', 'parse', 'Empty vidhak pipeline.');
+
+        const blocked = /\b(window|document|globalThis|self|fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|cookie|eval|Function|import|Worker|SharedWorker)\b/;
+        if (blocked.test(code)) {
+          throw new VidhakError('agent', 'sandbox', 'Blocked unsafe identifier in generated vidhak script.');
+        }
+
+        const compiledCode = compileVidhakStatusComments(code);
+        window.vidhakStatus?.upsertTask('vidhak-sdk', attempt > 0 ? 'Running repaired vidhak script' : 'Running vidhak script', 'Executing abstracted pipeline...', 15);
+        const runner = new Function('vidhak', `return (async () => { "use strict";\n${compiledCode}\n})();`);
+        await runner(vidhak);
+        window.vidhakStatus?.finishTask('vidhak-sdk', 'vidhak pipeline completed.');
+      } catch (err) {
+        const vErr = classifyVidhakError(err, 'runVidhakAction');
+
+        if (vErr.route === 'transient' && attempt < 1) {
+          log(`[VIDHAK-RETRY] Transient error at ${vErr.step} (${vErr.message}) — retrying once...`);
+          window.vidhakStatus?.upsertTask('vidhak-sdk', 'Temporary hiccup — retrying once...', vErr.message, 20);
+          await new Promise((r) => setTimeout(r, 800));
+          return runVidhakAction(action, attempt + 1);
+        }
+
+        if (vErr.route === 'agent' && attempt < 1) {
+          log(`[VIDHAK-REPAIR] Agent error at ${vErr.step}: ${vErr.message} — requesting Copilot self-repair (1/1)...`);
+          window.vidhakStatus?.upsertTask('vidhak-sdk', 'Auto-repairing script with Copilot (1/1)...', vErr.message, 25);
+          const repaired = await requestCopilotRepair(action, vErr);
+          log('[VIDHAK-REPAIR] Received fixed pipeline from Copilot — executing...');
+          return runVidhakAction(repaired, attempt + 1);
+        }
+
+        throw vErr;
+      }
     }
   </script>
 </body>
