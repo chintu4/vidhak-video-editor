@@ -1815,7 +1815,9 @@
       }
       if (action.type === 'vidhak') {
         try {
-          await runVidhakAction(action, 0);
+          const execVidhakAction = (typeof runVidhakAction === 'function') ? runVidhakAction : window.runVidhakAction;
+          if (typeof execVidhakAction !== 'function') throw new Error('runVidhakAction is not initialized yet.');
+          await execVidhakAction(action, 0);
         } catch (err) {
           const errClassifier = (typeof classifyVidhakError === 'function') ? classifyVidhakError : window.classifyVidhakError;
           const vErr = typeof errClassifier === 'function' ? errClassifier(err, 'pipeline') : { route: 'runtime', step: 'pipeline', message: err instanceof Error ? err.message : String(err) };
@@ -4366,6 +4368,7 @@
         throw vErr;
       }
     }
+    window.runVidhakAction = runVidhakAction;
   </script>
 </body>
 </html>
