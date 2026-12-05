@@ -4210,9 +4210,25 @@
           async export(outputName = 'vidhak-edited.mp4') {
             cleanOps = await cleanOpsPromise;
             const stitchOp = cleanOps.find((o) => o.op === 'stitch' && Array.isArray(o.clips) && o.clips.length > 0);
-            if (stitchOp && cleanOps.length === 1) {
-              await runStoryClips({ type: 'story', clips: stitchOp.clips, outputName });
-              return outputName;
+            if (stitchOp) {
+              const remainingOps = cleanOps.filter((o) => o !== stitchOp);
+              if (remainingOps.length === 0) {
+                await runStoryClips({ type: 'story', clips: stitchOp.clips, outputName });
+                return outputName;
+              }
+              const stitchedTempName = `__vidhak_stitch_stage_${Date.now()}.mp4`;
+              await runStoryClips({ type: 'story', clips: stitchOp.clips, outputName: stitchedTempName });
+              if (editedBlob) {
+                const stagedFile = new File([editedBlob], stitchedTempName, { type: editedBlob.type || 'video/mp4' });
+                if (!originalFile && baseFile) {
+                  originalFile = baseFile;
+                  originalUrl = baseUrl;
+                }
+                if (baseUrl) URL.revokeObjectURL(baseUrl);
+                baseFile = stagedFile;
+                baseUrl = URL.createObjectURL(stagedFile);
+              }
+              cleanOps = remainingOps;
             }
 
             const cutRangesOp = cleanOps.find((o) => o.op === 'cutRanges' && Array.isArray(o.ranges) && o.ranges.length > 0);
