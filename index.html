@@ -3614,6 +3614,18 @@
         log(`[VIDHAK-SCRIPT] Staged narration script (${clean.length} chars)`);
         return clean;
       },
+      appendScript(scriptText, englishText = null) {
+        const existing = $('ttsTextInput') ? String($('ttsTextInput').value || '').trim() : '';
+        const merged = [existing, String(scriptText ?? '').trim()].filter(Boolean).join(' ').slice(0, 1600);
+        if (!merged) return null;
+        if ($('ttsTextInput')) $('ttsTextInput').value = merged;
+        if (englishText && String(englishText).trim()) {
+          const prevEn = String(latestEnglishSpeakText || '').trim();
+          latestEnglishSpeakText = [prevEn, String(englishText).trim()].filter(Boolean).join(' ').slice(0, 1600);
+        }
+        log(`[VIDHAK-SCRIPT] Appended full-video script segment (total ${merged.length} chars)`);
+        return merged;
+      },
       suggest(hint = '') {
         const q = String(hint || '').trim().toLowerCase();
         const silences = (typeof lastScanReport !== 'undefined' && Array.isArray(lastScanReport?.silencesFound))
