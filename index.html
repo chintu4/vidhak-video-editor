@@ -627,6 +627,62 @@
       white-space: nowrap;
       flex-shrink: 0;
     }
+
+    /* Command / Prompt Queue */
+    .queue-bar {
+      margin: 0 14px 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .queue-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--dim);
+    }
+    .queue-items {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 118px;
+      overflow-y: auto;
+    }
+    .queue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 8px;
+      background: rgba(14, 18, 26, 0.72);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+    }
+    .queue-item-text {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text);
+    }
+    .queue-item-actions {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .queue-mini-btn {
+      padding: 2px 7px;
+      font-size: 10.5px;
+      border-radius: 6px;
+    }
   </style>
 </head>
 <body>
@@ -886,9 +942,18 @@
         <button class="chip" type="button" data-prompt="Convert to 9:16 vertical for Shorts/Reels.">9:16 Vertical</button>
       </div>
 
+      <div class="queue-bar" id="promptQueueBar" hidden>
+        <div class="queue-head">
+          <span id="queueCountLabel">Queued commands (0)</span>
+          <button class="mini-link" id="clearQueueBtn" type="button">Clear</button>
+        </div>
+        <div class="queue-items" id="promptQueueList"></div>
+      </div>
+
       <form class="chat-form" id="chatForm">
         <input class="chat-input" id="chatInput" type="text" placeholder="Ask to cut silences, build a story, or change ratio..." autocomplete="off" />
-        <button class="btn btn--amber" id="sendChatBtn" type="submit">Send</button>
+        <button class="btn" id="queuePromptBtn" type="button" title="Add prompt to queue to run next">Queue</button>
+        <button class="btn btn--amber" id="sendChatBtn" type="submit">Send Now</button>
       </form>
     </aside>
   </main>
@@ -2140,7 +2205,10 @@
         thinkingEl.textContent = `Error: ${msg}`;
         chatHistory.pop();
       } finally {
-        sendChatBtn.disabled = false;
+        sendChatBtn.disabled = isBusy;
+        if (!isBusy && promptQueue.length > 0) {
+          setTimeout(() => { drainPromptQueue(); }, 120);
+        }
       }
     }
 
@@ -3096,6 +3164,105 @@
       }
       return origAppendMessage(role, text, action, voiceoverText);
     };
+
+    const promptQueue = [];
+    let isDrainingQueue = false;
+
+    function renderPromptQueue() {
+      const bar = $('promptQueueBar');
+      const list = $('promptQueueList');
+      const countEl = $('queueCountLabel');
+      if (!bar || !list || !countEl) return;
+      countEl.textContent = `Queued commands (${promptQueue.length})`;
+      bar.hidden = promptQueue.length === 0;
+      list.innerHTML = '';
+
+      promptQueue.forEach((itemText, idx) => {
+        const row = document.createElement('div');
+        row.className = 'queue-item';
+
+        const span = document.createElement('span');
+        span.className = 'queue-item-text';
+        span.textContent = `${idx + 1}. ${itemText}`;
+        span.title = itemText;
+
+        const actions = document.createElement('div');
+        actions.className = 'queue-item-actions';
+
+        const runNowBtn = document.createElement('button');
+        runNowBtn.type = 'button';
+        runNowBtn.className = 'btn btn--mint queue-mini-btn';
+        runNowBtn.textContent = 'Run Now';
+        runNowBtn.addEventListener('click', async () => {
+          promptQueue.splice(idx, 1);
+          renderPromptQueue();
+          await sendChat(itemText);
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn queue-mini-btn';
+        delBtn.textContent = '×';
+        delBtn.title = 'Remove from queue';
+        delBtn.addEventListener('click', () => {
+          promptQueue.splice(idx, 1);
+          renderPromptQueue();
+        });
+
+        actions.appendChild(runNowBtn);
+        actions.appendChild(delBtn);
+        row.appendChild(span);
+        row.appendChild(actions);
+        list.appendChild(row);
+      });
+    }
+
+    function enqueuePromptText(rawText) {
+      const text = String(rawText || '').trim();
+      if (!text) return false;
+      promptQueue.push(text);
+      renderPromptQueue();
+      log(`[QUEUE] Added command #${promptQueue.length}: "${text.slice(0, 80)}"`);
+      return true;
+    }
+
+    async function drainPromptQueue() {
+      if (isDrainingQueue || isBusy || promptQueue.length === 0) return;
+      isDrainingQueue = true;
+      try {
+        while (!isBusy && promptQueue.length > 0) {
+          const nextPrompt = promptQueue.shift();
+          renderPromptQueue();
+          if (nextPrompt) {
+            await sendChat(nextPrompt);
+          }
+        }
+      } finally {
+        isDrainingQueue = false;
+      }
+    }
+
+    $('queuePromptBtn')?.addEventListener('click', () => {
+      const val = (chatInput.value || '').trim();
+      if (!val) {
+        chatInput.focus();
+        return;
+      }
+      if (enqueuePromptText(val)) {
+        chatInput.value = '';
+      }
+    });
+
+    $('clearQueueBtn')?.addEventListener('click', () => {
+      promptQueue.length = 0;
+      renderPromptQueue();
+    });
+
+    // Expose queue helper on window.__vidhakWebMcp if present
+    if (window.__vidhakWebMcp) {
+      window.__vidhakWebMcp.queuePrompt = enqueuePromptText;
+      window.__vidhakWebMcp.runQueue = drainPromptQueue;
+    }
   </script>
 </body>
 </html>
