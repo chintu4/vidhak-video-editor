@@ -1681,42 +1681,104 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
       return { container, videoCodec, mimeType: fileObj?.type || 'application/octet-stream' };
     }
 
-    async function buildMediaProfile(fileObj, isEdited = false) {
-      if (!fileObj) return null;
-      const { container, videoCodec, mimeType } = detectContainerAndCodecHint(fileObj);
-      const durationSec = await new Promise((resolve) => {
-        if (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0) {
-          return resolve(Number(videoPlayer.duration));
-        }
+    async function resolveProfileDuration(videoEl) {
+      if (!videoEl) return NaN;
+      if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+        return Number(videoEl.duration);
+      }
+      const prevTime = Number.isFinite(videoEl.currentTime) ? Number(videoEl.currentTime) : 0;
+      const wasPaused = Boolean(videoEl.paused);
+
+      return await new Promise((resolve) => {
         let settled = false;
-        const done = (val) => {
+        const finish = (val) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          try {
+            if (wasPaused && !videoEl.paused) videoEl.pause();
+            if (Number.isFinite(prevTime) && Math.abs((videoEl.currentTime || 0) - prevTime) > 0.01) {
+              videoEl.currentTime = prevTime;
+            }
+          } catch {}
           resolve(val);
         };
+
         const timer = setTimeout(() => {
-          if (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0) {
-            return done(Number(videoPlayer.duration));
+          if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+            return finish(Number(videoEl.duration));
           }
-          done(NaN);
-        }, 3000);
-        if (videoPlayer && typeof videoPlayer.addEventListener === 'function') {
-          videoPlayer.addEventListener('loadedmetadata', () => {
-            done(Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? Number(videoPlayer.duration) : NaN);
-          }, { once: true });
+          finish(NaN);
+        }, 1750);
+
+        const triggerSeekDurationProbe = () => {
+          if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+            return finish(Number(videoEl.duration));
+          }
+          try {
+            videoEl.addEventListener('timeupdate', () => {
+              if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+                finish(Number(videoEl.duration));
+              }
+            }, { once: true });
+            videoEl.currentTime = 1e101;
+          } catch {
+            finish(NaN);
+          }
+        };
+
+        if (typeof videoEl.addEventListener === 'function') {
+          if (Number(videoEl.readyState) >= 1) {
+            triggerSeekDurationProbe();
+          } else {
+            videoEl.addEventListener('loadedmetadata', triggerSeekDurationProbe, { once: true });
+          }
         } else {
-          done(NaN);
+          finish(NaN);
         }
       });
+    }
 
+    async function buildMediaProfile(fileObj, isEdited = false) {
+      if (!fileObj) return null;
+      const { container, videoCodec, mimeType } = detectContainerAndCodecHint(fileObj);
+
+      const durationPromise = Promise.resolve().then(() => resolveProfileDuration(videoPlayer)).catch(() => NaN);
       const audioPromise = (typeof detectHasAudioStream !== 'function')
         ? (log('[WARN] detectHasAudioStream is not available at module scope; defaulting hasAudio=true.'), Promise.resolve(true))
         : Promise.resolve().then(() => detectHasAudioStream(fileObj, false)).then((v) => Boolean(v)).catch(() => true);
+      const fpsPromise = Promise.resolve().then(() => sampleVideoFpsViaRvfc(videoPlayer, 10, 900)).catch(() => null);
 
-      const fpsPromise = Promise.resolve().then(() => sampleVideoFpsViaRvfc(videoPlayer, 10, 950)).catch(() => null);
+      const capPromise = new Promise((resolve) => {
+        setTimeout(() => resolve({ timedOut: true }), 2000);
+      });
 
-      const [hasAudio, fps] = await Promise.all([audioPromise, fpsPromise]);
+      const probesPromise = Promise.all([durationPromise, audioPromise, fpsPromise]).then(
+        ([dur, aud, frameRate]) => ({ timedOut: false, dur, aud, frameRate })
+      );
+
+      const raced = await Promise.race([probesPromise, capPromise]);
+      let durationSec = NaN;
+      let hasAudio = true;
+      let fps = null;
+
+      if (raced && !raced.timedOut) {
+        durationSec = raced.dur;
+        hasAudio = raced.aud;
+        fps = raced.frameRate;
+      } else {
+        if (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0) {
+          durationSec = Number(videoPlayer.duration);
+        }
+        const partial = await Promise.all([
+          durationPromise.catch(() => NaN),
+          audioPromise.catch(() => true),
+          fpsPromise.catch(() => null),
+        ]);
+        if (!Number.isFinite(durationSec) || durationSec <= 0) durationSec = partial[0];
+        hasAudio = partial[1];
+        fps = partial[2];
+      }
 
       const width = Number(videoPlayer?.videoWidth || 0) || null;
       const height = Number(videoPlayer?.videoHeight || 0) || null;
