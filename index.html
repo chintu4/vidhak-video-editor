@@ -914,7 +914,6 @@
 
             <div class="trim-group">
               <button class="btn" id="transcribeBtn" type="button">Transcribe</button>
-              <button class="btn btn--amber" id="suggestApplyBtn" type="button" title="Run vidhak.suggest() single suggested op">Suggest &amp; Apply</button>
               <button class="btn" id="useEditedAsBaseBtn" type="button" hidden title="Chain another edit on top of the edited video">Keep Edited as Base</button>
               <button class="btn" id="resetOriginalBtn" type="button" hidden title="Restore the unmodified original video clip">Reset to Original</button>
             </div>
@@ -1001,14 +1000,6 @@
 
       <div class="chat-messages" id="chatMessages">
         <div class="msg msg--ai">Drop a video on the left to start. Ask me to cut silent gaps, rearrange clips into a story, write a voiceover script, or export in 9:16, 16:9, or any ratio.</div>
-      </div>
-
-            <div class="scan-card" id="autoScanCard" hidden>
-        <div class="scan-head">
-          <span class="scan-title">Smart Scan Suggestions</span>
-          <span class="scan-meta" id="autoScanMeta">Ready</span>
-        </div>
-        <div class="scan-list" id="autoScanList"></div>
       </div>
 
       <div class="chips" id="promptChips">
@@ -1245,7 +1236,6 @@
       }
       $('trimBtn').disabled = busy;
       $('transcribeBtn').disabled = busy;
-      if ($('suggestApplyBtn')) $('suggestApplyBtn').disabled = busy;
       if ($('resetOriginalBtn')) $('resetOriginalBtn').disabled = busy;
       $('applyDubBtn').disabled = busy;
       sendChatBtn.disabled = busy;
@@ -2242,7 +2232,6 @@
       appendMessage('ai', 'Restored the original video clip.');
     });
 
-    $('suggestApplyBtn').addEventListener('click', async () => {
       if (!baseFile || isBusy || typeof vidhak?.suggest !== 'function') return;
       const hint = ($('chatInput')?.value || '').trim();
       const rec = vidhak.suggest(hint);
@@ -2386,9 +2375,13 @@
         } : { videoLoaded: false };
 
         let visionFrames = [];
+        const hasSpeechTranscript = Boolean(transcriptData?.text && String(transcriptData.text).trim().length > 8);
         const needsMissionVision = Boolean(
           baseFile &&
-          /frame|framing|crop|reframe|9:16|16:9|4:5|text|caption|overlay|defect|corrupt|check/.test(text.toLowerCase())
+          (
+            /frame|framing|crop|reframe|9:16|16:9|4:5|text|caption|overlay|defect|corrupt|check/.test(text.toLowerCase()) ||
+            (!hasSpeechTranscript && /story|scene|what is in|about|describe|script|voiceover|narrat/.test(text.toLowerCase()))
+          )
         );
         if (needsMissionVision && typeof vidhak?.captureCriticalFrames === 'function') {
           const dur = Number(videoPlayer.duration || 0);
@@ -2740,183 +2733,9 @@
       return keep;
     }
 
-    async function runAutoScan(file) {
-      const scanCard = $('autoScanCard');
-      if (!file) {
-        if (scanCard) scanCard.hidden = true;
-        return;
-      }
-      if (isBusy) return;
-      const scanList = $('autoScanList');
-      const scanMeta = $('autoScanMeta');
-      if (!scanCard || !scanList || !scanMeta) return;
-
-      scanCard.hidden = false;
-      scanMeta.textContent = 'Scanning...';
-      scanList.innerHTML = '';
-      log(`[SCAN] Auto-scanning ${file.name} for silences, framing & next actions...`);
-
-      let dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : 0;
-      let w = videoPlayer.videoWidth || 0;
-      let h = videoPlayer.videoHeight || 0;
-      if (!dur || !w) {
-        await new Promise((resolve) => {
-          const done = () => resolve();
-          videoPlayer.addEventListener('loadedmetadata', done, { once: true });
-          setTimeout(done, 1500);
-        });
-        dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? videoPlayer.duration : 0;
-        w = videoPlayer.videoWidth || 0;
-        h = videoPlayer.videoHeight || 0;
-      }
-
-      const suggestions = [];
-      let silences = [];
-      let keepClips = [];
-
-      try {
-        await ensureFFmpeg();
-        const inName = `scan_in.${getExt(file.name)}`;
-        const capturedLogs = [];
-        const tempLogFn = ({ message }) => { if (message) capturedLogs.push(String(message)); };
-        ffmpeg.on('log', tempLogFn);
-        try {
-          await safeDelete(inName);
-          await ffmpeg.writeFile(inName, await fetchFile(file));
-          await ffmpeg.exec(['-i', inName, '-af', 'silencedetect=noise=-35dB:d=1.2', '-f', 'null', '-']);
-        } finally {
-          await safeDelete(inName);
-          const idx = ffmpeg.listeners.log.indexOf(tempLogFn);
-          if (idx !== -1) ffmpeg.listeners.log.splice(idx, 1);
-        }
-
-        silences = parseSilenceIntervalsFromLogs(capturedLogs, dur || 30);
-        const totalSilence = silences.reduce((acc, s) => acc + s.duration, 0);
-        keepClips = buildKeepClipsFromSilences(silences, dur);
-
-        if (silences.length > 0 && keepClips.length > 0) {
-          suggestions.push({
-            label: `Cut ${totalSilence.toFixed(1)}s Silence`,
-            reason: `Found ${silences.length} dead-air gap${silences.length > 1 ? 's' : ''} (${silences.map((s) => `${s.start}s–${s.end}s`).join(', ')})`,
-            cta: 'Cut & Stitch',
-            run: async () => {
-              await runStoryClips({ label: 'Auto-Cut Silences', clips: keepClips });
-            },
-          });
-        }
-      } catch (scanErr) {
-        log(`[SCAN] Silence scan note: ${scanErr instanceof Error ? scanErr.message : String(scanErr)}`);
-      }
-
-      if (w > 0 && h > 0) {
-        const ratio = w / h;
-        if (ratio > 1.15 && selectedRatio !== '9:16') {
-          suggestions.push({
-            label: 'Reframe 9:16 Vertical',
-            reason: `Landscape ${w}×${h} — crop center for Reels, Shorts & TikTok`,
-            cta: 'Render 9:16',
-            run: async () => {
-              selectedRatio = '9:16';
-              $('fitMode').value = 'crop';
-              document.querySelectorAll('#ratioPills .ratio-btn').forEach((b) => {
-                b.classList.toggle('active', b.dataset.ratio === '9:16');
-              });
-              $('trimBtn')?.click();
-            },
-          });
-        } else if (ratio < 0.85) {
-          suggestions.push({
-            label: 'Reframe 16:9 Widescreen',
-            reason: `Vertical ${w}×${h} — fit cleanly for YouTube & desktop`,
-            cta: 'Render 16:9',
-            run: async () => {
-              selectedRatio = '16:9';
-              $('fitMode').value = 'pad';
-              document.querySelectorAll('#ratioPills .ratio-btn').forEach((b) => {
-                b.classList.toggle('active', b.dataset.ratio === '16:9');
-              });
-              $('trimBtn')?.click();
-            },
-          });
-        }
-      }
-
-      suggestions.push({
-        label: 'Auto-Captions (.SRT + Burn)',
-        reason: 'Transcribe speech with Whisper, then burn styled subtitles',
-        cta: 'Transcribe',
-        run: async () => {
-          $('transcribeBtn')?.click();
-        },
-      });
-
-      if (dur > 0 && dur <= 35) {
-        suggestions.push({
-          label: 'AI Voiceover & Story Arc',
-          reason: `${dur.toFixed(1)}s clip — generate a hook/story plan or TTS voice`,
-          cta: 'Plan Story',
-          run: async () => {
-            await sendChat('Analyze this clip and propose the best 3-part short-video story cuts plus a crisp spoken voiceover line.');
-          },
-        });
-      }
-
-      lastScanReport = {
-        fileName: file.name,
-        durationSec: Number(dur.toFixed(2)),
-        width: w,
-        height: h,
-        silencesFound: silences,
-        suggestedKeepClips: keepClips,
-      };
-
-      const topSuggestions = suggestions.slice(0, 2);
-      scanMeta.textContent = `${topSuggestions.length} recommended`;
-      scanList.innerHTML = '';
-      for (const item of topSuggestions) {
-        const row = document.createElement('div');
-        row.className = 'scan-item';
-
-        const copy = document.createElement('div');
-        copy.className = 'scan-copy';
-        const titleEl = document.createElement('span');
-        titleEl.className = 'scan-label';
-        titleEl.textContent = item.label;
-        const reasonEl = document.createElement('span');
-        reasonEl.className = 'scan-reason';
-        reasonEl.textContent = item.reason;
-        copy.appendChild(titleEl);
-        copy.appendChild(reasonEl);
-
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'btn btn--mint scan-btn';
-        btn.textContent = item.cta;
-        btn.addEventListener('click', async () => {
-          if (isBusy) return;
-          btn.disabled = true;
-          try {
-            await item.run();
-          } finally {
-            btn.disabled = false;
-          }
-        });
-
-        row.appendChild(copy);
-        row.appendChild(btn);
-        scanList.appendChild(row);
-      }
-
-      log(`[SCAN] Complete: ${silences.length} silence gap(s), ${suggestions.length} smart action(s) suggested.`);
+    async function runAutoScan() {
+      return;
     }
-
-    const origSetBaseFile = setBaseFile;
-    setBaseFile = function(file, isFromEdit = false) {
-      origSetBaseFile(file, isFromEdit);
-      if (file && !isFromEdit) {
-        setTimeout(() => { runAutoScan(file); }, 80);
-      }
-    };
 
     const langToBcp47 = {
       English: 'en-US', Hindi: 'hi-IN', Telugu: 'te-IN', Tamil: 'ta-IN',
