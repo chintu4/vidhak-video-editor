@@ -746,11 +746,11 @@
 
           <div id="dubPanel" hidden style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-              <strong style="font-size:12.5px;color:var(--amber)">AI Voiceover &amp; Audio Dubbing</strong>
-              <span id="dubStatusLabel" style="font-family:var(--font-mono);font-size:11px;color:var(--dim)">Generate AI voice or upload audio</span>
+              <strong style="font-size:12.5px;color:var(--amber)">AI Voiceover &amp; Audio Dubbing (English Orpheus V1)</strong>
+              <span id="dubStatusLabel" style="font-family:var(--font-mono);font-size:11px;color:var(--dim)">Auto-chunks long scripts for full-length videos</span>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-              <input type="text" id="ttsTextInput" maxlength="195" placeholder="Type voiceover narration (up to 195 chars)..." class="chat-input" style="flex:1;min-width:200px;padding:7px 12px;font-size:12.5px" />
+              <textarea id="ttsTextInput" rows="2" placeholder="Type or generate English voiceover narration (automatically stitched in chunks for long clips)..." class="chat-input" style="flex:1;min-width:240px;padding:7px 12px;font-size:12.5px;border-radius:12px;resize:vertical"></textarea>
               <div class="time-pill">
                 <span>Voice</span>
                 <select id="ttsVoiceSelect" aria-label="AI Voice">
@@ -762,6 +762,7 @@
                   <option value="hannah">Hannah (Female)</option>
                 </select>
               </div>
+              <button class="btn" id="autoScriptBtn" type="button">Auto-Script Full Video</button>
               <button class="btn btn--primary" id="generateTtsBtn" type="button">Generate AI Voice</button>
               <button class="btn" id="pickDubBtn" type="button">Upload Audio</button>
             </div>
@@ -1578,33 +1579,112 @@
       dubPanel.hidden = !dubPanel.hidden;
     });
 
+    function splitTextForTts(text, maxLen = 185) {
+      const clean = String(text || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return [];
+      const sentences = clean.match(/[^.!?]+[.!?]+\s*|[^.!?]+$/g) || [clean];
+      const chunks = [];
+      let cur = '';
+      for (const s of sentences) {
+        const part = s.trim();
+        if (!part) continue;
+        if (part.length > maxLen) {
+          if (cur) { chunks.push(cur); cur = ''; }
+          const words = part.split(/\s+/);
+          let wBuf = '';
+          for (const w of words) {
+            if ((wBuf + ' ' + w).trim().length > maxLen) {
+              if (wBuf) chunks.push(wBuf);
+              wBuf = w;
+            } else {
+              wBuf = (wBuf + ' ' + w).trim();
+            }
+          }
+          if (wBuf) chunks.push(wBuf);
+        } else if ((cur + ' ' + part).trim().length > maxLen) {
+          if (cur) chunks.push(cur);
+          cur = part;
+        } else {
+          cur = (cur + ' ' + part).trim();
+        }
+      }
+      if (cur) chunks.push(cur);
+      return chunks;
+    }
+
+    $('autoScriptBtn').addEventListener('click', async () => {
+      const dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? Math.round(videoPlayer.duration) : 60;
+      const targetWords = Math.max(25, Math.min(180, Math.round(dur * 2.0)));
+      const prompt = `Write a clear, natural, continuous spoken narration script of about ${targetWords} words in simple English for a ${dur}-second video (no timestamps, no bullet points, no stage brackets).`;
+      await sendChat(prompt);
+    });
+
     $('generateTtsBtn').addEventListener('click', async () => {
       const text = ($('ttsTextInput').value || '').trim();
       const voice = $('ttsVoiceSelect').value || 'troy';
       if (!text) {
-        $('dubStatusLabel').textContent = 'Enter narration text first';
+        $('dubStatusLabel').textContent = 'Enter narration text or click Auto-Script Full Video';
         $('ttsTextInput').focus();
         return;
       }
+      const hasNonLatin = /[^\x00-\x7F]/.test(text);
+      if (hasNonLatin) {
+        log('[TTS] Warning: Non-ASCII/Hindi characters detected — Orpheus V1 English is trained for English text and may garble non-English words.');
+      }
+      const chunks = splitTextForTts(text, 185);
       $('generateTtsBtn').disabled = true;
-      $('dubStatusLabel').textContent = `Generating ${voice} voice...`;
-      log(`[TTS] POST /ai-video-editor/api/tts (voice=${voice}, ${text.length} chars)`);
       try {
-        const res = await fetch('/ai-video-editor/api/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, voice }),
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          const errMsg = errData.error || `HTTP ${res.status}`;
-          log(`[ERR] POST /ai-video-editor/api/tts -> HTTP ${res.status}: ${errMsg}`);
-          $('dubStatusLabel').textContent = `TTS error: ${errMsg}`;
+        const wavBlobs = [];
+        for (let i = 0; i < chunks.length; i++) {
+          $('dubStatusLabel').textContent = `Generating ${voice} voice (${i + 1}/${chunks.length})...`;
+          log(`[TTS] POST /ai-video-editor/api/tts chunk ${i + 1}/${chunks.length} (voice=${voice}, ${chunks[i].length} chars)`);
+          const res = await fetch('/ai-video-editor/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: chunks[i], voice }),
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const errMsg = errData.error || `HTTP ${res.status}`;
+            log(`[ERR] POST /ai-video-editor/api/tts chunk ${i + 1} -> HTTP ${res.status}: ${errMsg}`);
+            $('dubStatusLabel').textContent = `TTS error: ${errMsg}`;
+            return;
+          }
+          const b = await res.blob();
+          log(`[TTS] Chunk ${i + 1}/${chunks.length} HTTP 200 OK (${(b.size / 1024).toFixed(0)} KB WAV)`);
+          wavBlobs.push(b);
+        }
+
+        if (wavBlobs.length === 1) {
+          setActiveDubAudio(wavBlobs[0], `AI Voice ready (${voice}, ${(wavBlobs[0].size / 1024).toFixed(0)} KB)`);
           return;
         }
-        const wavBlob = await res.blob();
-        log(`[TTS] HTTP 200 OK (${(wavBlob.size / 1024).toFixed(0)} KB WAV)`);
-        setActiveDubAudio(wavBlob, `AI Voice ready (${voice}, ${(wavBlob.size / 1024).toFixed(0)} KB)`);
+
+        await ensureFFmpeg();
+        const partFiles = [];
+        for (let i = 0; i < wavBlobs.length; i++) {
+          const fname = `tts_part_${i}.wav`;
+          partFiles.push(fname);
+          await safeDelete(fname);
+          await ffmpeg.writeFile(fname, await fetchFile(wavBlobs[i]));
+        }
+        await safeDelete('tts_concat.txt');
+        await safeDelete('tts_full.wav');
+        const listBody = partFiles.map((f) => `file '${f}'`).join('\n') + '\n';
+        await ffmpeg.writeFile('tts_concat.txt', new TextEncoder().encode(listBody));
+        const cCode = await ffmpeg.exec(['-f', 'concat', '-safe', '0', '-i', 'tts_concat.txt', '-c', 'copy', 'tts_full.wav']);
+        let mergedBlob;
+        if (cCode === 0) {
+          const mergedData = await ffmpeg.readFile('tts_full.wav');
+          mergedBlob = new Blob([mergedData], { type: 'audio/wav' });
+        } else {
+          mergedBlob = new Blob(wavBlobs, { type: 'audio/wav' });
+        }
+        for (const f of partFiles) await safeDelete(f);
+        await safeDelete('tts_concat.txt');
+        await safeDelete('tts_full.wav');
+        log(`[TTS] Stitched ${wavBlobs.length} voice chunks (${(mergedBlob.size / 1024).toFixed(0)} KB WAV)`);
+        setActiveDubAudio(mergedBlob, `AI Voice ready (${wavBlobs.length} parts, ${(mergedBlob.size / 1024).toFixed(0)} KB)`);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`[ERR] TTS request failed: ${msg}`);
@@ -1778,7 +1858,7 @@
         ttsBtn.textContent = 'Generate AI Voiceover from Script';
         ttsBtn.addEventListener('click', () => {
           if (dubPanel) dubPanel.hidden = false;
-          if ($('ttsTextInput')) $('ttsTextInput').value = String(voiceoverText).slice(0, 195);
+          if ($('ttsTextInput')) $('ttsTextInput').value = String(voiceoverText).slice(0, 1600);
           $('generateTtsBtn')?.click();
         });
         ttsBar.appendChild(ttsBtn);
