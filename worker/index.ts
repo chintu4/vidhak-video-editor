@@ -1,11 +1,46 @@
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const originHeader = request.headers.get('Origin') || '';
+    const allowedOrigins = new Set([
+      'https://vidhak.com',
+      'https://www.vidhak.com',
+      'https://vidhak-video-editor.pages.dev',
+    ]);
+    const isAllowedOrigin =
+      allowedOrigins.has(originHeader) ||
+      /^https:\/\/[a-z0-9-]+\.vidhak\.com$/i.test(originHeader) ||
+      /^https:\/\/[a-z0-9-]+\.vidhak-video-editor\.pages\.dev$/i.test(originHeader);
+
+    const corsHeaders = {};
+    if (isAllowedOrigin) {
+      corsHeaders['Access-Control-Allow-Origin'] = originHeader;
+      corsHeaders['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
+      corsHeaders['Access-Control-Allow-Headers'] = 'Content-Type';
+      corsHeaders['Vary'] = 'Origin';
+    }
+
+    if (request.method === 'OPTIONS' && url.pathname.startsWith('/ai-video-editor/api/')) {
+      return new Response(null, { status: 204, headers: corsHeaders });
+    }
+
+    // Health check endpoint for long-term monitoring
+    if (url.pathname === '/ai-video-editor/api/health' && request.method === 'GET') {
+      return Response.json(
+        {
+          ok: true,
+          service: 'vidhak-video-editor-proxy',
+          groqConfigured: Boolean(env.GROQ_API_KEY),
+          timestamp: new Date().toISOString(),
+        },
+        { headers: { 'Cache-Control': 'no-store', ...corsHeaders } }
+      );
+    }
 
     // 0. Same-origin proxy for @ffmpeg/* packages with COEP/COOP/CORP headers required for Dedicated Workers
     if (url.pathname.startsWith('/ai-video-editor/vendor/')) {
       const pkgPath = url.pathname.slice('/ai-video-editor/vendor/'.length);
-      if (!pkgPath.startsWith('@ffmpeg/')) {
+      if (!pkgPath.startsWith('@ffmpeg/') || pkgPath.includes('..')) {
         return new Response('Forbidden vendor path', { status: 403 });
       }
       const upstreams = [
@@ -14,70 +49,92 @@ export default {
       ];
       let lastRes = null;
       for (const targetUrl of upstreams) {
-        const upstreamRes = await fetch(targetUrl, { cf: { cacheEverything: true, cacheTtl: 86400 } });
-        if (upstreamRes.ok) {
-          const headers = new Headers(upstreamRes.headers);
-          if (pkgPath.endsWith('.js') || pkgPath.endsWith('.mjs')) {
-            headers.set('Content-Type', 'application/javascript; charset=utf-8');
-          } else if (pkgPath.endsWith('.wasm')) {
-            headers.set('Content-Type', 'application/wasm');
+        try {
+          const upstreamRes = await fetch(targetUrl, { cf: { cacheEverything: true, cacheTtl: 86400 } });
+          if (upstreamRes.ok) {
+            const headers = new Headers(upstreamRes.headers);
+            if (pkgPath.endsWith('.js') || pkgPath.endsWith('.mjs')) {
+              headers.set('Content-Type', 'application/javascript; charset=utf-8');
+            } else if (pkgPath.endsWith('.wasm')) {
+              headers.set('Content-Type', 'application/wasm');
+            }
+            headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+            headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+            headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+            headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+            return new Response(upstreamRes.body, { status: 200, headers });
           }
-          headers.set('Cross-Origin-Opener-Policy', 'same-origin');
-          headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
-          headers.set('Cross-Origin-Resource-Policy', 'same-origin');
-          headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-          return new Response(upstreamRes.body, { status: 200, headers });
+          lastRes = upstreamRes;
+        } catch {
+          // Try next upstream mirror
         }
-        lastRes = upstreamRes;
       }
       return new Response('Upstream vendor asset unavailable', { status: lastRes ? lastRes.status : 502 });
     }
 
-    // 1. AI transcription proxy (Groq Whisper Large v3 Turbo)
+    // 1. AI transcription proxy (Groq Whisper with automatic model fallback)
     if (url.pathname === '/ai-video-editor/api/transcribe' && request.method === 'POST') {
       if (!env.GROQ_API_KEY) {
-        return Response.json({ error: 'GROQ_API_KEY secret not configured on Worker' }, { status: 500 });
+        return Response.json({ error: 'GROQ_API_KEY secret not configured on Worker' }, { status: 500, headers: corsHeaders });
       }
       const incoming = await request.formData();
       const file = incoming.get('file');
       if (!file) {
-        return Response.json({ error: 'Missing audio file' }, { status: 400 });
+        return Response.json({ error: 'Missing audio file' }, { status: 400, headers: corsHeaders });
       }
-      const groqForm = new FormData();
-      groqForm.append('file', file);
-      groqForm.append('model', 'whisper-large-v3-turbo');
-      groqForm.append('response_format', 'verbose_json');
 
-      const upstream = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` },
-        body: groqForm,
-      });
-      return new Response(upstream.body, {
-        status: upstream.status,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      const whisperModels = ['whisper-large-v3-turbo', 'whisper-large-v3'];
+      let lastStatus = 502;
+      let lastErrText = 'Transcription failed';
+
+      for (const model of whisperModels) {
+        const groqForm = new FormData();
+        groqForm.append('file', file);
+        groqForm.append('model', model);
+        groqForm.append('response_format', 'verbose_json');
+
+        const upstream = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` },
+          body: groqForm,
+        });
+        if (upstream.ok) {
+          const headers = new Headers(upstream.headers);
+          headers.set('Content-Type', 'application/json');
+          for (const [k, v] of Object.entries(corsHeaders)) headers.set(k, v);
+          return new Response(upstream.body, { status: 200, headers });
+        }
+        lastStatus = upstream.status;
+        lastErrText = await upstream.text();
+        if (![400, 404, 429, 500, 502, 503].includes(upstream.status)) break;
+      }
+
+      let parsedErr = {};
+      try { parsedErr = JSON.parse(lastErrText); } catch {}
+      return Response.json(
+        { error: parsedErr.error?.message || lastErrText.slice(0, 240) || `HTTP ${lastStatus}` },
+        { status: lastStatus, headers: corsHeaders }
+      );
     }
 
-    // 1b. AI Text-to-Speech proxy (Groq Canopy Labs Orpheus V1 English)
+    // 1b. AI Text-to-Speech proxy (Groq Orpheus V1)
     if (url.pathname === '/ai-video-editor/api/tts' && request.method === 'POST') {
       if (!env.GROQ_API_KEY) {
-        return Response.json({ error: 'GROQ_API_KEY secret not configured on Worker' }, { status: 500 });
+        return Response.json({ error: 'GROQ_API_KEY secret not configured on Worker' }, { status: 500, headers: corsHeaders });
       }
       let body;
       try {
         body = await request.json();
       } catch {
-        return Response.json({ error: 'Invalid JSON request body' }, { status: 400 });
+        return Response.json({ error: 'Invalid JSON request body' }, { status: 400, headers: corsHeaders });
       }
       const rawText = String(body.text || '').trim();
       if (!rawText) {
-        return Response.json({ error: 'Voiceover text is required' }, { status: 400 });
+        return Response.json({ error: 'Voiceover text is required' }, { status: 400, headers: corsHeaders });
       }
       const allowedVoices = ['troy', 'austin', 'daniel', 'autumn', 'diana', 'hannah'];
       const requestedVoice = String(body.voice || 'troy').toLowerCase();
       const voice = allowedVoices.includes(requestedVoice) ? requestedVoice : 'troy';
-      // Orpheus V1 enforces a 200-character limit per request
       const input = rawText.slice(0, 195);
 
       const upstream = await fetch('https://api.groq.com/openai/v1/audio/speech', {
@@ -100,7 +157,7 @@ export default {
         try { errJson = JSON.parse(errText); } catch {}
         return Response.json(
           { error: errJson.error?.message || errText.slice(0, 240) || `HTTP ${upstream.status}` },
-          { status: upstream.status }
+          { status: upstream.status, headers: corsHeaders }
         );
       }
 
@@ -110,20 +167,21 @@ export default {
           'Content-Type': 'audio/wav',
           'Cross-Origin-Resource-Policy': 'same-origin',
           'Cache-Control': 'no-store',
+          ...corsHeaders,
         },
       });
     }
 
-    // 2. Conversational AI Video Editing Copilot (Groq GPT-OSS 120B with GPT-OSS 20B fallback)
+    // 2. Conversational AI Video Editing Copilot (Groq GPT-OSS 120B -> GPT-OSS 20B -> Llama 3.3 70B fallback)
     if (url.pathname === '/ai-video-editor/api/chat' && request.method === 'POST') {
       if (!env.GROQ_API_KEY) {
-        return Response.json({ error: 'GROQ_API_KEY secret not configured on Worker' }, { status: 500 });
+        return Response.json({ error: 'GROQ_API_KEY secret not configured on Worker' }, { status: 500, headers: corsHeaders });
       }
       let body;
       try {
         body = await request.json();
       } catch {
-        return Response.json({ error: 'Invalid JSON request body' }, { status: 400 });
+        return Response.json({ error: 'Invalid JSON request body' }, { status: 400, headers: corsHeaders });
       }
       const messages = Array.isArray(body.messages) ? body.messages : [];
       const videoContext = body.videoContext || {};
@@ -163,7 +221,7 @@ CRITICAL RULES:
 - For a single cut, use "type": "trim" with numeric "start", "end", and "aspectRatio".
 - For other single-pass edits (custom ratio like 21:9/4:3, speed, mute, extract mp3), use "type": "ffmpeg" with "INPUT_FILE" and "output.mp4" (or "output.mp3"), ALWAYS including "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart" for MP4 outputs.`;
 
-      const models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+      const models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'];
       let lastStatus = 502;
       let lastError = 'All Groq models failed';
 
@@ -194,15 +252,21 @@ CRITICAL RULES:
           const rawContent = data.choices?.[0]?.message?.content || '{}';
           try {
             const parsed = JSON.parse(rawContent);
-            return Response.json({
-              reply: parsed.reply || 'Done.',
-              voiceoverText: parsed.voiceoverText || null,
-              englishSpeakText: parsed.englishSpeakText || null,
-              action: videoContext.videoLoaded === false ? null : (parsed.action || null),
-              model,
-            });
+            return Response.json(
+              {
+                reply: parsed.reply || 'Done.',
+                voiceoverText: parsed.voiceoverText || null,
+                englishSpeakText: parsed.englishSpeakText || null,
+                action: videoContext.videoLoaded === false ? null : (parsed.action || null),
+                model,
+              },
+              { headers: corsHeaders }
+            );
           } catch {
-            return Response.json({ reply: rawContent || 'Done.', voiceoverText: null, action: null, model });
+            return Response.json(
+              { reply: rawContent || 'Done.', voiceoverText: null, action: null, model },
+              { headers: corsHeaders }
+            );
           }
         }
 
@@ -211,10 +275,10 @@ CRITICAL RULES:
         if (![400, 404, 429, 500, 502, 503].includes(upstream.status)) break;
       }
 
-      return Response.json({ error: lastError }, { status: lastStatus });
+      return Response.json({ error: lastError }, { status: lastStatus, headers: corsHeaders });
     }
 
-    // 3. Proxy static frontend assets from Cloudflare Pages (including /sample.mp4)
+    // 3. Proxy static frontend assets from Cloudflare Pages (including /sample.mp4 and /font.ttf)
     const origin = env.PAGES_ORIGIN || 'https://vidhak-video-editor.pages.dev';
     const target = new URL(url.pathname.replace(/^\/ai-video-editor/, '') || '/', origin);
     target.search = url.search;
