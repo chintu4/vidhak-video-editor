@@ -2235,14 +2235,6 @@
       appendMessage('ai', 'Restored the original video clip.');
     });
 
-      if (!baseFile || isBusy || typeof vidhak?.suggest !== 'function') return;
-      const hint = ($('chatInput')?.value || '').trim();
-      const rec = vidhak.suggest(hint);
-      if (!rec || !rec.op) return;
-      const clip = vidhak.open('INPUT_FILE');
-      vidhak.addConversation(`${rec.title}: ${rec.reason}`);
-      await vidhak.pipe(clip, [rec.op]).export('vidhak-suggested.mp4');
-    });
 
     $('transcribeBtn').addEventListener('click', async () => {
       if (!baseFile || isBusy) return;
