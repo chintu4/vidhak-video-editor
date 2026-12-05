@@ -1498,9 +1498,100 @@
       }
     }
 
+    let currentMediaProfile = null;
+
+    function detectContainerAndCodecHint(fileObj) {
+      const name = String(fileObj?.name || '').toLowerCase();
+      const mime = String(fileObj?.type || '').toLowerCase();
+      const extMatch = name.match(/\.([a-z0-9]+)$/i);
+      const ext = extMatch ? extMatch[1].toLowerCase() : '';
+      let container = ext || (mime.split('/')[1] || 'unknown');
+      let videoCodec = 'unknown';
+      if (container === 'mp4' || container === 'm4v' || mime.includes('mp4')) {
+        container = 'mp4';
+        videoCodec = 'h264/mp4';
+      } else if (container === 'webm' || mime.includes('webm')) {
+        container = 'webm';
+        videoCodec = 'vp8/vp9/av1';
+      } else if (container === 'mov' || mime.includes('quicktime')) {
+        container = 'mov';
+        videoCodec = 'h264/mov';
+      } else if (container === 'mkv' || mime.includes('matroska')) {
+        container = 'mkv';
+        videoCodec = 'matroska';
+      }
+      return { container, videoCodec, mimeType: fileObj?.type || 'application/octet-stream' };
+    }
+
+    async function buildMediaProfile(fileObj, isEdited = false) {
+      if (!fileObj) return null;
+      const { container, videoCodec, mimeType } = detectContainerAndCodecHint(fileObj);
+      let durationSec = NaN;
+      try {
+        if (typeof vidhak !== 'undefined' && typeof vidhak.getDuration === 'function') {
+          const d = await vidhak.getDuration(fileObj);
+          if (Number.isFinite(d) && d > 0) durationSec = Number(d);
+        }
+      } catch {}
+      if (!Number.isFinite(durationSec) || durationSec <= 0) {
+        if (typeof probeMediaDuration === 'function') {
+          try {
+            const p = await probeMediaDuration(fileObj);
+            if (Number.isFinite(p) && p > 0) durationSec = Number(p);
+          } catch {}
+        }
+      }
+      if (!Number.isFinite(durationSec) || durationSec <= 0) {
+        if (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0) {
+          durationSec = Number(videoPlayer.duration);
+        }
+      }
+
+      let hasAudio = true;
+      try {
+        if (typeof detectHasAudioStream === 'function') {
+          hasAudio = Boolean(await detectHasAudioStream(fileObj, false));
+        }
+      } catch {}
+
+      let fps = null;
+      try {
+        const q = typeof videoPlayer?.getVideoPlaybackQuality === 'function'
+          ? videoPlayer.getVideoPlaybackQuality()
+          : null;
+        const totalFrames = Number(q?.totalVideoFrames || 0);
+        if (totalFrames > 0 && Number.isFinite(durationSec) && durationSec > 0.2) {
+          fps = Number((totalFrames / durationSec).toFixed(2));
+        }
+      } catch {}
+
+      const width = Number(videoPlayer?.videoWidth || 0) || null;
+      const height = Number(videoPlayer?.videoHeight || 0) || null;
+      const fileSizeBytes = Number(fileObj.size || 0) || 0;
+      const estimatedBitrateKbps = (fileSizeBytes > 0 && Number.isFinite(durationSec) && durationSec > 0)
+        ? Math.round((fileSizeBytes * 8) / 1000 / durationSec)
+        : null;
+
+      return {
+        fileName: fileObj.name || 'clip',
+        durationSec: Number.isFinite(durationSec) && durationSec > 0 ? Number(durationSec.toFixed(3)) : null,
+        width,
+        height,
+        fps,
+        container,
+        videoCodec,
+        mimeType,
+        hasAudio,
+        estimatedBitrateKbps,
+        fileSizeBytes,
+        isEdited: Boolean(isEdited),
+        sourceOfTruth: 'baseFile',
+      };
+    }
+
     function setBaseFile(file, isFromEdit = false) {
       if (!file) return;
-      if (baseUrl) URL.revokeObjectURL(baseUrl);
+      if (baseUrl && baseUrl !== originalUrl) URL.revokeObjectURL(baseUrl);
       baseFile = file;
       baseUrl = URL.createObjectURL(file);
 
@@ -1531,6 +1622,15 @@
 
       showTab('original');
       log(`Loaded ${file.name} (${(file.size / 1048576).toFixed(2)} MB)`);
+
+      buildMediaProfile(file, isFromEdit).then((profile) => {
+        if (!profile || baseFile !== file) return;
+        currentMediaProfile = profile;
+        window.__vidhakMediaProfile = profile;
+        try {
+          window.dispatchEvent(new CustomEvent('vidhak:video-loaded', { detail: profile }));
+        } catch {}
+      }).catch(() => {});
     }
 
     function presentEditedVideo(blob, filename, summaryLog) {
@@ -2545,11 +2645,28 @@
       const thinkingEl = appendMessage('ai', 'Drafting your edit plan...');
       window.vidhakStatus?.upsertTask('copilot', 'AI Copilot drafting edit plan...', 'Analyzing clip & prompt', null);
       try {
+        const activeProfile = baseFile
+          ? (currentMediaProfile && currentMediaProfile.fileName === baseFile.name
+              ? currentMediaProfile
+              : await buildMediaProfile(baseFile, Boolean(editedUrl)))
+          : null;
+        if (activeProfile) {
+          currentMediaProfile = activeProfile;
+          window.__vidhakMediaProfile = activeProfile;
+        }
+        const groundedDurationSec = Number(
+          (activeProfile?.durationSec ?? videoPlayer?.duration ?? 0)
+        );
         const videoContext = baseFile ? {
           videoLoaded: true,
           fileName: baseFile.name,
-          durationSec: Number((videoPlayer.duration || 0).toFixed(2)),
-          resolution: videoPlayer.videoWidth ? `${videoPlayer.videoWidth}x${videoPlayer.videoHeight}` : 'unknown',
+          durationSec: Number.isFinite(groundedDurationSec) && groundedDurationSec > 0
+            ? Number(groundedDurationSec.toFixed(2))
+            : 0,
+          resolution: (activeProfile?.width && activeProfile?.height)
+            ? `${activeProfile.width}x${activeProfile.height}`
+            : (videoPlayer.videoWidth ? `${videoPlayer.videoWidth}x${videoPlayer.videoHeight}` : 'unknown'),
+          mediaProfile: activeProfile,
           selectedAspectRatio: selectedRatio,
           fitMode: $('fitMode').value,
           speed: Number($('speedSelect')?.value || 1),
@@ -3403,6 +3520,7 @@
     if (window.__vidhakWebMcp) {
       window.__vidhakWebMcp.queuePrompt = enqueuePromptText;
       window.__vidhakWebMcp.runQueue = drainPromptQueue;
+      window.__vidhakWebMcp.getMediaProfile = () => currentMediaProfile;
     }
 
     // Live Visual Activity Controller (supports concurrent parallel tasks + live narration text)
