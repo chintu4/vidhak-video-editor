@@ -483,10 +483,10 @@ CRITICAL RULES:
             model,
             response_format: { type: 'json_object' },
             temperature: 0.35,
-            max_completion_tokens: 1200,
+            max_completion_tokens: 750,
             messages: [
               { role: 'system', content: systemPrompt },
-              ...messages.slice(-12),
+              ...messages.slice(-6),
             ],
           }),
         });
