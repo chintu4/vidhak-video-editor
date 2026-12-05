@@ -377,8 +377,62 @@ export default {
       } catch {
         return Response.json({ error: 'Invalid JSON request body' }, { status: 400, headers: corsHeaders });
       }
-      const messages = Array.isArray(body.messages) ? body.messages : [];
+      const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+      const existingSummary = typeof body.conversationSummary === 'string' ? body.conversationSummary.trim() : '';
       const videoContext = body.videoContext || {};
+      const tokenThreshold = Number.isFinite(Number(body.summarizeTokenThreshold)) ? Math.max(250, Number(body.summarizeTokenThreshold)) : 700;
+
+      const totalChars = rawMessages.reduce((acc, m) => acc + String(m?.content || '').length, 0) + existingSummary.length;
+      const estimatedTokens = Math.ceil(totalChars / 4);
+
+      let nextSummary = existingSummary;
+      let recentMessages = rawMessages.slice(-6);
+
+      if (estimatedTokens >= tokenThreshold && rawMessages.length > 4) {
+        const olderMsgs = rawMessages.slice(0, -4);
+        recentMessages = rawMessages.slice(-4);
+        const olderText = olderMsgs
+          .map((m) => `${m?.role === 'assistant' ? 'AI' : 'User'}: ${String(m?.content || '').replace(/\s+/g, ' ').trim().slice(0, 220)}`)
+          .join(' | ')
+          .slice(0, 2400);
+
+        const sumRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${env.GROQ_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'openai/gpt-oss-20b',
+            temperature: 0.1,
+            max_completion_tokens: 220,
+            messages: [
+              {
+                role: 'system',
+                content: 'Compress prior video-editing chat turns into a crisp bulleted state summary (decisions, edits, ratios, scripts, constraints). Max 140 words.',
+              },
+              {
+                role: 'user',
+                content: `${existingSummary ? `Prior summary:\n${existingSummary}\n\n` : ''}Older turns to merge:\n${olderText}`,
+              },
+            ],
+          }),
+        });
+        if (sumRes.ok) {
+          const sumJson = await sumRes.json();
+          const sumContent = sumJson?.choices?.[0]?.message?.content;
+          if (typeof sumContent === 'string' && sumContent.trim()) {
+            nextSummary = sumContent.trim().slice(0, 900);
+          }
+        }
+        if (!nextSummary) {
+          nextSummary = olderText.slice(0, 700);
+        }
+      }
+
+      const messages = nextSummary
+        ? [{ role: 'user', content: `[Earlier chat summary]: ${nextSummary}` }, ...recentMessages]
+        : recentMessages;
 
       const systemPrompt = `You are the Senior AI Video Editing Copilot for vidhak Video (browser ffmpeg.wasm + Groq editor).
 USER-FIRST RULE: Do what the user asks immediately. Never argue, lecture, push back, debate, or refuse harmless edits. If a request is slightly underspecified (e.g. "make it vertical", "cut silences", "trim first 10s", "translate/script for Hindi"), pick sensible defaults and return an executable action or script right away, then briefly note any optional tweak after.
@@ -447,6 +501,9 @@ Context: ${JSON.stringify(videoContext)}
                 voiceoverText: parsed.voiceoverText || null,
                 englishSpeakText: parsed.englishSpeakText || null,
                 action: videoContext.videoLoaded === false ? null : (parsed.action || null),
+                conversationSummary: nextSummary || null,
+                summarized: Boolean(nextSummary && estimatedTokens >= tokenThreshold && rawMessages.length > 4),
+                usage: data?.usage || null,
                 model,
               },
               { headers: corsHeaders }
