@@ -2297,7 +2297,22 @@
           } : null,
         } : { videoLoaded: false };
 
-        log('[CHAT] POST /ai-video-editor/api/chat');
+        let visionFrames = [];
+        const needsMissionVision = Boolean(
+          baseFile &&
+          /frame|framing|crop|reframe|9:16|16:9|4:5|text|caption|overlay|defect|corrupt|check/.test(text.toLowerCase())
+        );
+        if (needsMissionVision && typeof vidhak?.captureCriticalFrames === 'function') {
+          const dur = Number(videoPlayer.duration || 0);
+          const probes = dur > 0 ? [Number((dur * 0.2).toFixed(2)), Number((dur * 0.6).toFixed(2))] : [0];
+          const grabbed = await vidhak.captureCriticalFrames(probes, text);
+          visionFrames = (Array.isArray(grabbed) ? grabbed : [])
+            .slice(0, 2)
+            .filter((f) => typeof f?.dataUrl === 'string' && f.dataUrl.startsWith('data:image/jpeg;base64,'))
+            .map((f) => ({ timeSec: Number(f.timeSec || 0), dataUrl: f.dataUrl }));
+        }
+
+        log(`[CHAT] POST /ai-video-editor/api/chat${visionFrames.length ? ` (+${visionFrames.length} critical frame(s))` : ''}`);
         const res = await fetch('/ai-video-editor/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2306,6 +2321,7 @@
             conversationSummary: (typeof activeChatSummary === 'string' && activeChatSummary) ? activeChatSummary : null,
             summarizeTokenThreshold: 700,
             videoContext,
+            visionFrames,
           }),
         });
         const rawText = await res.text();
