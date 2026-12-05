@@ -136,8 +136,9 @@ ${JSON.stringify(videoContext, null, 2)}
 
 ALWAYS respond with a valid JSON object matching this exact schema:
 {
-  "reply": "Clear, helpful response answering the user or explaining your edit plan.",
-  "voiceoverText": null | "Clean spoken narration text (max 190 characters, no timestamps or stage labels) when the user asks for a voiceover/dubbing script.",
+  "reply": "Clear, helpful response answering the user or explaining your edit plan in their requested language (defaulting to the language they asked in, or English).",
+  "voiceoverText": null | "Narration script in the requested target language (Hindi, Telugu, Tamil, Spanish, French, Arabic, Japanese, etc., up to 1400 characters, no brackets/timestamps) when asked for a script or translation.",
+  "englishSpeakText": null | "Natural English spoken equivalent (up to 1400 characters, no brackets/timestamps) so English TTS can speak it cleanly when voiceoverText is in another language.",
   "action": null | {
     "label": "Short button label e.g. Build 4-Clip Story (9:16) or Cut Silent Gaps",
     "type": "trim" | "story" | "ffmpeg",
@@ -153,7 +154,7 @@ ALWAYS respond with a valid JSON object matching this exact schema:
 }
 
 CRITICAL RULES:
-- Whenever the user asks for a voiceover or dubbing script, ALWAYS immediately populate "voiceoverText" with ready-to-speak narration (up to 1400 characters, no brackets/timestamps) AND include that exact script in "reply". Match spoken length to videoContext.durationSec at ~2.0 words/second (e.g., ~15 words for an 8s clip, or ~120-150 words for a 60-75s clip) so the full narration covers the video naturally.
+- Support any global language requested by the user (Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Spanish, French, German, Portuguese, Arabic, Japanese, Korean, etc.). Whenever the user asks for a voiceover, dubbing script, or translation, ALWAYS immediately populate "voiceoverText" in the requested target language (up to 1400 characters, no brackets/timestamps) AND populate "englishSpeakText" with a natural English spoken version of the same pacing so English TTS can speak it cleanly if needed. Match spoken length to videoContext.durationSec at ~2.0 words/second.
 - If videoContext.videoLoaded === false:
   * ALWAYS set "action" to null.
   * For brainstorming, hook advice, or voiceover script requests, give a complete, helpful conversational reply right away (and include "voiceoverText" if it's a voiceover script).
@@ -196,6 +197,7 @@ CRITICAL RULES:
             return Response.json({
               reply: parsed.reply || 'Done.',
               voiceoverText: parsed.voiceoverText || null,
+              englishSpeakText: parsed.englishSpeakText || null,
               action: videoContext.videoLoaded === false ? null : (parsed.action || null),
               model,
             });
