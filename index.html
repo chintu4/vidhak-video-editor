@@ -1027,7 +1027,7 @@
       <form class="chat-form" id="chatForm">
         <input class="chat-input" id="chatInput" type="text" placeholder="Cut silences, story arc, or 9:16..." autocomplete="off" />
         <button class="btn" id="chatCancelBtn" type="button" hidden title="Cancel running video task" style="border-color:rgba(239,68,68,0.45);color:#fca5a5">Cancel</button>
-        <button class="btn" id="queuePromptBtn" type="button" title="Add prompt to queue to run next">Queue</button>
+        <button class="btn" id="queuePromptBtn" type="button" hidden title="Add prompt to queue to run next">Queue</button>
         <button class="btn btn--amber" id="sendChatBtn" type="submit">Send Now</button>
       </form>
     </aside>
@@ -1250,6 +1250,9 @@
       $('applyDubBtn').disabled = busy;
       sendChatBtn.disabled = busy;
       if ($('chatCancelBtn')) $('chatCancelBtn').hidden = !busy;
+      if (typeof syncQueueButtonVisibility === 'function') {
+        syncQueueButtonVisibility();
+      }
     }
 
     let activeAbort = null;
@@ -3223,7 +3226,18 @@
     const promptQueue = [];
     let isDrainingQueue = false;
 
+    function syncQueueButtonVisibility() {
+      const qBtn = $('queuePromptBtn');
+      if (!qBtn) return;
+      const hasTypedText = Boolean((chatInput?.value || '').trim().length > 0);
+      const hasQueuedItems = Array.isArray(promptQueue) && promptQueue.length > 0;
+      const shouldShow = Boolean(isBusy || hasQueuedItems || hasTypedText);
+      qBtn.hidden = !shouldShow;
+      qBtn.style.display = shouldShow ? '' : 'none';
+    }
+
     function renderPromptQueue() {
+      syncQueueButtonVisibility();
       const bar = $('promptQueueBar');
       const list = $('promptQueueList');
       const countEl = $('queueCountLabel');
@@ -3299,14 +3313,20 @@
       }
     }
 
+    chatInput?.addEventListener('input', syncQueueButtonVisibility);
+    chatInput?.addEventListener('focus', syncQueueButtonVisibility);
+    chatInput?.addEventListener('blur', () => setTimeout(syncQueueButtonVisibility, 120));
+
     $('queuePromptBtn')?.addEventListener('click', () => {
       const val = (chatInput.value || '').trim();
       if (!val) {
         chatInput.focus();
+        syncQueueButtonVisibility();
         return;
       }
       if (enqueuePromptText(val)) {
         chatInput.value = '';
+        syncQueueButtonVisibility();
       }
     });
 
