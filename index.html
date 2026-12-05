@@ -746,11 +746,31 @@
 
           <div id="dubPanel" hidden style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-              <strong style="font-size:12.5px;color:var(--amber)">AI Voiceover &amp; Audio Dubbing (English Orpheus V1)</strong>
-              <span id="dubStatusLabel" style="font-family:var(--font-mono);font-size:11px;color:var(--dim)">Auto-chunks long scripts for full-length videos</span>
+              <strong style="font-size:12.5px;color:var(--amber)">Multilingual Script &amp; Audio Dubbing</strong>
+              <span id="dubStatusLabel" style="font-family:var(--font-mono);font-size:11px;color:var(--dim)">Scripts &amp; Whisper support global languages · TTS supports English</span>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-              <textarea id="ttsTextInput" rows="2" placeholder="Type or generate English voiceover narration (automatically stitched in chunks for long clips)..." class="chat-input" style="flex:1;min-width:240px;padding:7px 12px;font-size:12.5px;border-radius:12px;resize:vertical"></textarea>
+              <div class="time-pill">
+                <span>Language</span>
+                <select id="targetLangSelect" aria-label="Target Language">
+                  <option value="English">English</option>
+                  <option value="Hindi">Hindi (हिन्दी)</option>
+                  <option value="Telugu">Telugu (తెలుగు)</option>
+                  <option value="Tamil">Tamil (தமிழ்)</option>
+                  <option value="Kannada">Kannada (ಕನ್ನಡ)</option>
+                  <option value="Malayalam">Malayalam (മലയാളം)</option>
+                  <option value="Bengali">Bengali (বাংলা)</option>
+                  <option value="Marathi">Marathi (मराठी)</option>
+                  <option value="Spanish">Spanish (Español)</option>
+                  <option value="French">French (Français)</option>
+                  <option value="German">German (Deutsch)</option>
+                  <option value="Portuguese">Portuguese (Português)</option>
+                  <option value="Arabic">Arabic (العربية)</option>
+                  <option value="Japanese">Japanese (日本語)</option>
+                  <option value="Korean">Korean (한국어)</option>
+                </select>
+              </div>
+              <button class="btn" id="translateScriptBtn" type="button">Translate Script</button>
               <div class="time-pill">
                 <span>Voice</span>
                 <select id="ttsVoiceSelect" aria-label="AI Voice">
@@ -762,10 +782,11 @@
                   <option value="hannah">Hannah (Female)</option>
                 </select>
               </div>
-              <button class="btn" id="autoScriptBtn" type="button">Auto-Script Full Video</button>
+              <button class="btn" id="autoScriptBtn" type="button">Auto-Script Video</button>
               <button class="btn btn--primary" id="generateTtsBtn" type="button">Generate AI Voice</button>
               <button class="btn" id="pickDubBtn" type="button">Upload Audio</button>
             </div>
+            <textarea id="ttsTextInput" rows="2" placeholder="Type or generate narration in any language (Hindi, Telugu, Spanish, English...) — auto-chunks for full-length videos..." class="chat-input" style="width:100%;padding:7px 12px;font-size:12.5px;border-radius:12px;resize:vertical"></textarea>
             <audio id="dubAudioPreview" controls hidden style="width:100%;height:34px"></audio>
           </div>
         </div>
@@ -1612,10 +1633,24 @@
       return chunks;
     }
 
+    let latestEnglishSpeakText = '';
+
     $('autoScriptBtn').addEventListener('click', async () => {
       const dur = Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? Math.round(videoPlayer.duration) : 60;
-      const targetWords = Math.max(25, Math.min(180, Math.round(dur * 2.0)));
-      const prompt = `Write a clear, natural, continuous spoken narration script of about ${targetWords} words in simple English for a ${dur}-second video (no timestamps, no bullet points, no stage brackets).`;
+      const lang = $('targetLangSelect')?.value || 'English';
+      const targetWords = Math.max(20, Math.min(160, Math.round(dur * 2.0)));
+      const prompt = `Write a clear, natural, continuous spoken narration script of about ${targetWords} words in ${lang} for a ${dur}-second video (no timestamps, no bullet points, no stage brackets). Also provide an English spoken equivalent in englishSpeakText.`;
+      await sendChat(prompt);
+    });
+
+    $('translateScriptBtn').addEventListener('click', async () => {
+      const srcText = ($('ttsTextInput')?.value || transcriptData?.text || '').trim();
+      const lang = $('targetLangSelect')?.value || 'Hindi';
+      if (!srcText) {
+        $('dubStatusLabel').textContent = 'Enter text or transcribe a video first';
+        return;
+      }
+      const prompt = `Translate this narration cleanly into natural spoken ${lang} for video dubbing (no timestamps, no brackets): "${srcText.slice(0, 1200)}"`;
       await sendChat(prompt);
     });
 
@@ -1628,10 +1663,16 @@
         return;
       }
       const hasNonLatin = /[^\x00-\x7F]/.test(text);
+      let speakSource = text;
       if (hasNonLatin) {
-        log('[TTS] Warning: Non-ASCII/Hindi characters detected — Orpheus V1 English is trained for English text and may garble non-English words.');
+        if (latestEnglishSpeakText) {
+          speakSource = latestEnglishSpeakText;
+          log('[TTS] Non-English script kept in editor; using English spoken track for Orpheus TTS.');
+        } else {
+          log('[TTS] Warning: Non-English characters detected — Orpheus V1 TTS is English-only; use Upload Audio for native non-English voiceovers or Translate Script.');
+        }
       }
-      const chunks = splitTextForTts(text, 185);
+      const chunks = splitTextForTts(speakSource, 185);
       $('generateTtsBtn').disabled = true;
       try {
         const wavBlobs = [];
@@ -1940,6 +1981,11 @@
         }
 
         const reply = data.reply || 'Here is my suggestion.';
+        if (data.englishSpeakText) {
+          latestEnglishSpeakText = String(data.englishSpeakText).slice(0, 1600);
+        } else if (data.voiceoverText && !/[^\x00-\x7F]/.test(String(data.voiceoverText))) {
+          latestEnglishSpeakText = String(data.voiceoverText).slice(0, 1600);
+        }
         log(`[CHAT] HTTP ${res.status} OK (${data.model || 'groq'})`);
         thinkingEl.remove();
         chatHistory.push({ role: 'assistant', content: reply });
