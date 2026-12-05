@@ -1429,7 +1429,7 @@
       codecBanner.hidden = true;
       tabOriginal.classList.toggle('active', tab === 'original');
       tabEdited.classList.toggle('active', tab === 'edited');
-      const targetUrl = tab === 'edited' && editedUrl ? editedUrl : baseUrl;
+      const targetUrl = tab === 'edited' && editedUrl ? editedUrl : (originalUrl || baseUrl);
       if (targetUrl) {
         videoPlayer.hidden = false;
         videoPlayer.src = targetUrl;
@@ -1550,6 +1550,7 @@
       showTab('edited');
       videoPlayer.addEventListener('loadedmetadata', () => {
         if (activeTab === 'edited' && Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0) {
+          $('startSec').value = '0.0';
           $('endSec').value = videoPlayer.duration.toFixed(1);
           syncScrubberUI();
         }
@@ -2595,7 +2596,21 @@
     let cachedFontBytes = null;
 
     $('burnCaptionsBtn').addEventListener('click', async () => {
-      if (!baseFile || !transcriptData || isBusy) return;
+      if (isBusy) {
+        log('[CAPTIONS] Skipped — another video task is already running.');
+        window.vidhakStatus?.upsertTask('captions', 'Another task is running', 'Wait for current task to finish', null);
+        return;
+      }
+      if (!baseFile) {
+        log('[CAPTIONS-ERR] No video file loaded.');
+        appendMessage('ai', 'Load a video clip first before burning captions.');
+        return;
+      }
+      if (!transcriptData) {
+        log('[CAPTIONS-ERR] No transcript available yet.');
+        appendMessage('ai', 'Transcribe the video first so captions can be generated and burned.');
+        return;
+      }
       const srt = buildWrappedSrt();
       if (!srt) {
         appendMessage('ai', 'Transcript is empty — transcribe a clip with speech first.');
@@ -2715,8 +2730,12 @@
     }
 
     async function runAutoScan(file) {
-      if (!file || isBusy) return;
       const scanCard = $('autoScanCard');
+      if (!file) {
+        if (scanCard) scanCard.hidden = true;
+        return;
+      }
+      if (isBusy) return;
       const scanList = $('autoScanList');
       const scanMeta = $('autoScanMeta');
       if (!scanCard || !scanList || !scanMeta) return;
@@ -2780,7 +2799,7 @@
 
       if (w > 0 && h > 0) {
         const ratio = w / h;
-        if (ratio > 1.15) {
+        if (ratio > 1.15 && selectedRatio !== '9:16') {
           suggestions.push({
             label: 'Reframe 9:16 Vertical',
             reason: `Landscape ${w}×${h} — crop center for Reels, Shorts & TikTok`,
