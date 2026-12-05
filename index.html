@@ -737,6 +737,20 @@
                 <input type="number" id="endSec" value="10" min="0.1" step="0.1" />
                 <button class="mini-link" id="setEndNow" type="button" title="Use current playhead">Now</button>
               </div>
+              <div class="time-pill">
+                <span>Speed</span>
+                <select id="speedSelect" aria-label="Playback and export speed">
+                  <option value="0.75">0.75x</option>
+                  <option value="1" selected>1.0x</option>
+                  <option value="1.25">1.25x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2.0x</option>
+                </select>
+              </div>
+              <label class="time-pill" style="cursor:pointer" title="Normalize output loudness to ~ -14 LUFS with 48kHz audio">
+                <input type="checkbox" id="normalizeAudioCb" style="accent-color:var(--mint)" />
+                <span>-14 LUFS</span>
+              </label>
               <button class="btn btn--primary" id="trimBtn" type="button">Render &amp; Preview</button>
             </div>
 
@@ -1468,6 +1482,94 @@
       }
     }
 
+    function buildAtempoChain(speed) {
+      let remaining = Number(speed);
+      if (!Number.isFinite(remaining) || remaining <= 0) return 'atempo=1.0';
+      const parts = [];
+      while (remaining > 2.0 + 1e-6) {
+        parts.push('atempo=2.0');
+        remaining /= 2.0;
+      }
+      while (remaining < 0.5 - 1e-6) {
+        parts.push('atempo=0.5');
+        remaining /= 0.5;
+      }
+      parts.push(`atempo=${Number(remaining.toFixed(4))}`);
+      return parts.join(',');
+    }
+
+    function validateFfmpegArgs(rawArgs, inName, outName) {
+      if (!Array.isArray(rawArgs) || rawArgs.length === 0) {
+        throw new Error('No FFmpeg arguments provided.');
+      }
+      const mapped = rawArgs.map((a) => {
+        const s = String(a);
+        if (s === 'INPUT_FILE' || s === 'input.mp4') return inName;
+        if (s === 'output.mp4' || s === 'output.mp3') return outName;
+        return s;
+      });
+      // Guard against invalid single-filter atempo outside [0.5, 2.0]
+      const atempoMatch = mapped.join(' ').match(/atempo=([0-9]+(?:\.[0-9]+)?)/g) || [];
+      for (const tok of atempoMatch) {
+        const val = parseFloat(tok.split('=')[1]);
+        if (Number.isFinite(val) && (val < 0.5 || val > 2.0)) {
+          throw new Error(`Invalid audio tempo (${val}) outside safe 0.5–2.0 filter bounds.`);
+        }
+      }
+      if (!mapped.includes(outName)) {
+        mapped.push(outName);
+      }
+      return mapped;
+    }
+
+    function applySpeedToArgs(args, inName, outName, ptsFactor, atempoChain) {
+      // Rebuild cleanly around input and output so video PTS and audio tempo stay in sync
+      const ssIdx = args.indexOf('-ss');
+      const toIdx = args.indexOf('-to');
+      const prefix = [];
+      if (ssIdx !== -1 && args[ssIdx + 1]) prefix.push('-ss', args[ssIdx + 1]);
+      if (toIdx !== -1 && args[toIdx + 1]) prefix.push('-to', args[toIdx + 1]);
+      const vfIdx = args.indexOf('-vf');
+      const baseVf = (vfIdx !== -1 && args[vfIdx + 1]) ? `${args[vfIdx + 1]},setpts=${ptsFactor}*PTS` : `setpts=${ptsFactor}*PTS`;
+      return [
+        ...prefix, '-i', inName,
+        '-vf', baseVf,
+        '-af', atempoChain,
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+        '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '48000',
+        '-movflags', '+faststart', outName
+      ];
+    }
+
+    function applyLoudnormToArgs(args, inName, outName) {
+      const afIdx = args.indexOf('-af');
+      const lnFilter = 'loudnorm=I=-14:TP=-1.0:LRA=11';
+      if (afIdx !== -1 && args[afIdx + 1]) {
+        const copy = [...args];
+        copy[afIdx + 1] = `${copy[afIdx + 1]},${lnFilter}`;
+        if (!copy.includes('-ar')) {
+          const outPos = copy.lastIndexOf(outName);
+          copy.splice(outPos, 0, '-ar', '48000');
+        }
+        return copy;
+      }
+      const hasVf = args.includes('-vf');
+      const ssIdx = args.indexOf('-ss');
+      const toIdx = args.indexOf('-to');
+      const prefix = [];
+      if (ssIdx !== -1 && args[ssIdx + 1]) prefix.push('-ss', args[ssIdx + 1]);
+      if (toIdx !== -1 && args[toIdx + 1]) prefix.push('-to', args[toIdx + 1]);
+      const out = [...prefix, '-i', inName];
+      if (hasVf) {
+        const vfVal = args[args.indexOf('-vf') + 1];
+        out.push('-vf', vfVal, '-af', lnFilter, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p');
+      } else {
+        out.push('-af', lnFilter, '-c:v', 'copy');
+      }
+      out.push('-c:a', 'aac', '-ar', '48000', '-movflags', '+faststart', outName);
+      return out;
+    }
+
     async function runVideoEdit(action, labelText) {
       if (!baseFile || isBusy) return;
       if (action.type === 'story') {
@@ -1549,8 +1651,22 @@
             '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', outName
           );
         } else {
-          args = (action.ffmpegArgs || []).map((a) => (a === 'INPUT_FILE' || a === 'input.mp4') ? inName : a);
-          if (args.length === 0) throw new Error('No FFmpeg arguments provided.');
+          const rawList = Array.isArray(action.ffmpegArgs) ? action.ffmpegArgs : [];
+          args = validateFfmpegArgs(rawList, inName, outName);
+        }
+
+        const speedVal = parseFloat($('speedSelect')?.value || '1');
+        const wantLoudnorm = Boolean($('normalizeAudioCb')?.checked);
+        if (Number.isFinite(speedVal) && Math.abs(speedVal - 1) > 0.001 && !outName.endsWith('.mp3')) {
+          const ptsFactor = (1 / speedVal).toFixed(4);
+          const atempoChain = buildAtempoChain(speedVal);
+          args = applySpeedToArgs(args, inName, outName, ptsFactor, atempoChain);
+          log(`[DOMAIN] Applied speed ${speedVal}x (setpts=${ptsFactor}*PTS, af=${atempoChain})`);
+        }
+
+        if (wantLoudnorm && !outName.endsWith('.mp3')) {
+          args = applyLoudnormToArgs(args, inName, outName);
+          log('[DOMAIN] Applied loudness normalization (loudnorm=I=-14:TP=-1.0:LRA=11, -ar 48000)');
         }
 
         log(`Running: ffmpeg ${args.join(' ')}`);
