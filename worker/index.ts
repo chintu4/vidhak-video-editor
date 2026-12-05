@@ -72,6 +72,194 @@ export default {
       return new Response('Upstream vendor asset unavailable', { status: lastRes ? lastRes.status : 502 });
     }
 
+    // 0b. Model Context Protocol (MCP) JSON-RPC 2.0 endpoint for external AI agents/clients
+    if (url.pathname === '/ai-video-editor/mcp') {
+      if (request.method === 'OPTIONS') {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type, Mcp-Session-Id',
+          },
+        });
+      }
+      if (request.method === 'GET') {
+        return Response.json(
+          {
+            name: 'vidhak-video-editor-mcp',
+            version: '1.0.0',
+            protocolVersion: '2024-11-05',
+            endpoint: 'https://vidhak.com/ai-video-editor/mcp',
+            tools: ['plan_trim', 'plan_aspect_reframe', 'plan_story_arc', 'prepare_voiceover_script'],
+          },
+          { headers: { 'Access-Control-Allow-Origin': '*' } }
+        );
+      }
+      if (request.method === 'POST') {
+        let rpc;
+        try {
+          rpc = await request.json();
+        } catch {
+          return Response.json(
+            { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } },
+            { status: 400, headers: { 'Access-Control-Allow-Origin': '*' } }
+          );
+        }
+        const id = rpc?.id ?? null;
+        const method = rpc?.method || '';
+        const params = rpc?.params || {};
+
+        if (method === 'initialize') {
+          return Response.json(
+            {
+              jsonrpc: '2.0',
+              id,
+              result: {
+                protocolVersion: '2024-11-05',
+                capabilities: { tools: {} },
+                serverInfo: { name: 'vidhak-video-editor-mcp', version: '1.0.0' },
+              },
+            },
+            { headers: { 'Access-Control-Allow-Origin': '*' } }
+          );
+        }
+        if (method === 'notifications/initialized' || method === 'ping') {
+          return Response.json(
+            { jsonrpc: '2.0', id, result: {} },
+            { headers: { 'Access-Control-Allow-Origin': '*' } }
+          );
+        }
+        if (method === 'tools/list') {
+          return Response.json(
+            {
+              jsonrpc: '2.0',
+              id,
+              result: {
+                tools: [
+                  {
+                    name: 'plan_trim',
+                    description: 'Plan a start-to-end video trim with optional aspect ratio.',
+                    inputSchema: {
+                      type: 'object',
+                      properties: {
+                        startSec: { type: 'number' },
+                        endSec: { type: 'number' },
+                        aspectRatio: { type: 'string' },
+                      },
+                      required: ['startSec', 'endSec'],
+                    },
+                  },
+                  {
+                    name: 'plan_aspect_reframe',
+                    description: 'Plan aspect ratio reframing (9:16, 16:9, 1:1, 4:5) with crop or pad fit mode.',
+                    inputSchema: {
+                      type: 'object',
+                      properties: {
+                        aspectRatio: { type: 'string' },
+                        fitMode: { type: 'string', enum: ['crop', 'pad'] },
+                      },
+                      required: ['aspectRatio'],
+                    },
+                  },
+                  {
+                    name: 'plan_story_arc',
+                    description: 'Plan a multi-clip sequence stitched in order for short-form storytelling.',
+                    inputSchema: {
+                      type: 'object',
+                      properties: {
+                        clips: {
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            properties: {
+                              start: { type: 'number' },
+                              end: { type: 'number' },
+                              note: { type: 'string' },
+                            },
+                            required: ['start', 'end'],
+                          },
+                        },
+                      },
+                      required: ['clips'],
+                    },
+                  },
+                  {
+                    name: 'prepare_voiceover_script',
+                    description: 'Prepare a clean spoken narration script scaled to target duration.',
+                    inputSchema: {
+                      type: 'object',
+                      properties: {
+                        topic: { type: 'string' },
+                        durationSec: { type: 'number' },
+                        language: { type: 'string' },
+                      },
+                      required: ['topic'],
+                    },
+                  },
+                ],
+              },
+            },
+            { headers: { 'Access-Control-Allow-Origin': '*' } }
+          );
+        }
+        if (method === 'tools/call') {
+          const toolName = params?.name || '';
+          const args = params?.arguments || {};
+          let payload;
+          if (toolName === 'plan_trim') {
+            payload = {
+              type: 'trim',
+              start: Number(args.startSec ?? 0),
+              end: Number(args.endSec ?? 10),
+              aspectRatio: args.aspectRatio || 'original',
+            };
+          } else if (toolName === 'plan_aspect_reframe') {
+            payload = {
+              type: 'trim',
+              start: 0,
+              end: Number(args.endSec ?? 30),
+              aspectRatio: args.aspectRatio || '9:16',
+              fitMode: args.fitMode || 'crop',
+            };
+          } else if (toolName === 'plan_story_arc') {
+            payload = {
+              type: 'story',
+              clips: Array.isArray(args.clips) ? args.clips : [],
+            };
+          } else if (toolName === 'prepare_voiceover_script') {
+            const dur = Number(args.durationSec || 15);
+            const words = Math.max(12, Math.round(dur * 2));
+            const lang = args.language || 'English';
+            payload = {
+              language: lang,
+              targetWordCount: words,
+              script: `Quick highlight on ${args.topic || 'this video'} in ${lang}, paced cleanly for ${dur} seconds.`,
+            };
+          } else {
+            return Response.json(
+              { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown MCP tool: ${toolName}` } },
+              { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } }
+            );
+          }
+          return Response.json(
+            {
+              jsonrpc: '2.0',
+              id,
+              result: {
+                content: [{ type: 'text', text: JSON.stringify(payload) }],
+              },
+            },
+            { headers: { 'Access-Control-Allow-Origin': '*' } }
+          );
+        }
+        return Response.json(
+          { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } },
+          { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } }
+        );
+      }
+    }
+
     // 1. AI transcription proxy (Groq Whisper with automatic model fallback)
     if (url.pathname === '/ai-video-editor/api/transcribe' && request.method === 'POST') {
       if (!env.GROQ_API_KEY) {
