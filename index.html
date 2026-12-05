@@ -4005,22 +4005,15 @@
           .filter((r) => r.end > r.start + 0.05);
         return { op: 'cutRanges', ranges: list };
       },
-      async loop(times = 2, maxDurationSec = null) {
+      loop(times = 2, maxDurationSec = null) {
         if (!baseFile) {
           throw new VidhakError('user', 'loop', 'Load a video clip before looping.', {
-            userHint: 'Load or upload a video clip first so its actual duration can be measured.',
+            userHint: 'Load or upload a video clip first so its duration is available.',
           });
         }
-        const count = Math.max(1, Math.min(30, Math.round(Number(times) || 2)));
-        let dur = NaN;
-        try {
-          dur = await vidhak.getDuration(baseFile);
-        } catch {}
-        if (!Number.isFinite(dur) || dur <= 0) {
-          dur = (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0)
-            ? Number(videoPlayer.duration)
-            : NaN;
-        }
+        const dur = (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0)
+          ? Number(videoPlayer.duration)
+          : NaN;
         if (!Number.isFinite(dur) || dur <= 0) {
           throw new VidhakError('user', 'loop', 'Video metadata is not ready yet.', {
             userHint: 'Wait a moment for the video clip metadata to finish loading, then try looping again.',
@@ -4029,6 +4022,9 @@
         const cap = (typeof maxDurationSec === 'number' && Number.isFinite(maxDurationSec) && maxDurationSec > 0)
           ? Number(maxDurationSec)
           : null;
+        const neededForCap = cap !== null ? Math.ceil(cap / dur) : null;
+        const requestedCount = Math.max(1, Math.min(60, Math.round(Number(times) || 2)));
+        const count = neededForCap !== null ? Math.max(requestedCount, Math.min(60, neededForCap)) : requestedCount;
         const ranges = [];
         let acc = 0;
         for (let i = 0; i < count; i++) {
