@@ -641,6 +641,8 @@
       <span class="status-dot" id="engineStatus">Engine Idle (Loads on edit)</span>
       <button class="btn" id="replaceBtn" type="button" hidden>Replace Video</button>
       <button class="btn btn--mint" id="downloadBtn" type="button" hidden>Download Edited MP4</button>
+      <button class="btn" id="exportWebmBtn" type="button" hidden>Export WebM</button>
+      <button class="btn" id="copyMcpBtn" type="button" title="Copy Model Context Protocol server URL">MCP URL</button>
     </div>
   </header>
 
@@ -1291,6 +1293,7 @@
       editedFilename = filename || 'vidhak-edited.mp4';
       tabEdited.disabled = false;
       downloadBtn.hidden = false;
+      if ($('exportWebmBtn')) $('exportWebmBtn').hidden = false;
       useEditedAsBaseBtn.hidden = false;
       showTab('edited');
       videoPlayer.addEventListener('loadedmetadata', () => {
@@ -2659,6 +2662,73 @@
     }
 
     registerWebMcpTools();
+
+    $('copyMcpBtn')?.addEventListener('click', async () => {
+      const mcpUrl = `${window.location.origin}/ai-video-editor/mcp`;
+      try {
+        await navigator.clipboard.writeText(mcpUrl);
+        $('copyMcpBtn').textContent = 'MCP Copied';
+        log(`[MCP] Copied server endpoint: ${mcpUrl}`);
+        setTimeout(() => { if ($('copyMcpBtn')) $('copyMcpBtn').textContent = 'MCP URL'; }, 1800);
+      } catch {
+        log(`[MCP] Endpoint URL: ${mcpUrl}`);
+      }
+    });
+
+    $('exportWebmBtn')?.addEventListener('click', async () => {
+      const srcBlob = editedBlob || baseFile;
+      if (!srcBlob || isBusy) return;
+      if (editedFilename && editedFilename.toLowerCase().endsWith('.webm') && editedBlob) {
+        const a = document.createElement('a');
+        a.href = editedUrl;
+        a.download = editedFilename;
+        a.click();
+        return;
+      }
+      const inName = `webm_in.${getExt(baseFile?.name || 'video.mp4')}`;
+      setBusy(true, 'Exporting WebM video...', 'Encoding WebM locally via ffmpeg.wasm...', 20);
+      try {
+        await ensureFFmpeg();
+        await safeDelete(inName);
+        await safeDelete('out.webm');
+        await ffmpeg.writeFile(inName, await fetchFile(srcBlob));
+        log('[WEBM] Encoding WebM locally (VP8 / Opus)...');
+        let code = await ffmpeg.exec([
+          '-i', inName,
+          '-c:v', 'libvpx', '-b:v', '900k', '-deadline', 'realtime', '-cpu-used', '4',
+          '-c:a', 'libopus', '-b:a', '96k',
+          'out.webm'
+        ]);
+        if (code !== 0) {
+          log('[WEBM] libopus/libvpx fallback — trying libvpx + vorbis...');
+          await safeDelete('out.webm');
+          code = await ffmpeg.exec([
+            '-i', inName,
+            '-c:v', 'libvpx', '-b:v', '900k', '-deadline', 'realtime', '-cpu-used', '4',
+            '-c:a', 'vorbis', '-b:a', '96k',
+            'out.webm'
+          ]);
+        }
+        if (code !== 0) throw new Error(`WebM encoder exited with code ${code}`);
+        const webmData = await ffmpeg.readFile('out.webm');
+        const webmBlob = new Blob([webmData], { type: 'video/webm' });
+        const url = URL.createObjectURL(webmBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'vidhak-edited.webm';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        log(`[WEBM] Exported vidhak-edited.webm (${(webmBlob.size / 1048576).toFixed(2)} MB)`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        log(`[ERR] WebM export failed: ${msg}`);
+        appendMessage('ai', `WebM export failed in this WASM build: ${msg}. You can still download the MP4 or use browser MediaRecorder.`);
+      } finally {
+        await safeDelete(inName);
+        await safeDelete('out.webm');
+        setBusy(false);
+      }
+    });
   </script>
 </body>
 </html>
