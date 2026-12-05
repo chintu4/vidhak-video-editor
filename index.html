@@ -1020,6 +1020,7 @@
 
       <form class="chat-form" id="chatForm">
         <input class="chat-input" id="chatInput" type="text" placeholder="Cut silences, story arc, or 9:16..." autocomplete="off" />
+        <button class="btn" id="chatCancelBtn" type="button" hidden title="Cancel running video task" style="border-color:rgba(239,68,68,0.45);color:#fca5a5">Cancel</button>
         <button class="btn" id="queuePromptBtn" type="button" title="Add prompt to queue to run next">Queue</button>
         <button class="btn btn--amber" id="sendChatBtn" type="submit">Send Now</button>
       </form>
@@ -1242,6 +1243,7 @@
       if ($('resetOriginalBtn')) $('resetOriginalBtn').disabled = busy;
       $('applyDubBtn').disabled = busy;
       sendChatBtn.disabled = busy;
+      if ($('chatCancelBtn')) $('chatCancelBtn').hidden = !busy;
     }
 
     let activeAbort = null;
@@ -2326,6 +2328,20 @@
         btn.textContent = `Apply & Preview: ${action.label || 'Run Edit'}`;
         btn.addEventListener('click', () => runVideoEdit(action, `Applying: ${action.label || 'AI edit'}...`));
         bar.appendChild(btn);
+
+        const reviseBtn = document.createElement('button');
+        reviseBtn.type = 'button';
+        reviseBtn.className = 'btn';
+        reviseBtn.textContent = 'Revise Plan';
+        reviseBtn.title = 'Focus chat input to revise this edit plan';
+        reviseBtn.addEventListener('click', () => {
+          const inp = $('chatInput');
+          if (!inp) return;
+          inp.value = `Revise "${action.label || 'this edit plan'}": `;
+          inp.focus();
+        });
+        bar.appendChild(reviseBtn);
+
         div.appendChild(bar);
       }
 
@@ -3336,6 +3352,12 @@
       if (enqueuePromptText(val)) {
         chatInput.value = '';
       }
+    });
+
+    $('chatCancelBtn')?.addEventListener('click', () => {
+      if (!isBusy) return;
+      log('[HITL] Cancelled running task from chat window.');
+      $('cancelBusyBtn')?.click();
     });
 
     $('clearQueueBtn')?.addEventListener('click', () => {
