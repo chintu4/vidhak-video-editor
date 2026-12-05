@@ -2492,9 +2492,10 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
     let dubPreviewUrl = null;
 
     function setActiveDubAudio(fileOrBlob, labelText) {
+      const isMp3 = String(fileOrBlob?.type || '').includes('mpeg') || String(fileOrBlob?.name || '').toLowerCase().endsWith('.mp3');
       dubFile = fileOrBlob instanceof File
         ? fileOrBlob
-        : new File([fileOrBlob], 'ai-voiceover.wav', { type: fileOrBlob.type || 'audio/wav' });
+        : new File([fileOrBlob], isMp3 ? 'ai-voiceover.mp3' : 'ai-voiceover.wav', { type: fileOrBlob.type || (isMp3 ? 'audio/mpeg' : 'audio/wav') });
       if (dubPreviewUrl) URL.revokeObjectURL(dubPreviewUrl);
       dubPreviewUrl = URL.createObjectURL(dubFile);
       dubAudioPreview.src = dubPreviewUrl;
@@ -2571,34 +2572,24 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
         $('ttsTextInput').focus();
         return;
       }
-      const hasNonLatin = /[^\x00-\x7F]/.test(text);
-      const isArabicText = /[\u0600-\u06FF]/.test(text);
-      let speakSource = text;
-      if (hasNonLatin && !isArabicText) {
-        if (latestEnglishSpeakText) {
-          speakSource = latestEnglishSpeakText;
-          const warnMsg = 'Note: Built-in Orpheus TTS currently supports English & Arabic only — speaking the English companion track while keeping your script in the editor. Upload native audio for Hindi/other languages.';
-          $('dubStatusLabel').textContent = warnMsg;
-          appendMessage('ai', warnMsg);
-          log('[TTS] Non-English script kept in editor; using English spoken track for Orpheus TTS.');
-        } else {
-          const warnMsg = 'Warning: Built-in Orpheus TTS supports English & Arabic only (not Hindi/Devanagari yet). Use Upload Audio for native Hindi voiceovers, or translate to English first.';
-          $('dubStatusLabel').textContent = warnMsg;
-          appendMessage('ai', warnMsg);
-          log('[TTS] Warning: Non-English characters detected — Orpheus V1 TTS is English/Arabic-only; use Upload Audio for native non-English voiceovers.');
-        }
-      }
-      const chunks = splitTextForTts(speakSource, 185);
+      const targetLang = $('targetLangSelect')?.value || 'English';
+      const hasNonAscii = /[^\x00-\x7F]/.test(text);
+      const useLargeChunks = hasNonAscii || !/^english$/i.test(targetLang);
+      const chunks = splitTextForTts(text, useLargeChunks ? 900 : 185);
       $('generateTtsBtn').disabled = true;
       try {
-        const wavBlobs = [];
+        const audioBlobs = [];
+        let audioMime = 'audio/wav';
+        let audioExt = 'wav';
+        let activeProvider = 'groq';
+        let activeVoiceLabel = voice;
         for (let i = 0; i < chunks.length; i++) {
-          $('dubStatusLabel').textContent = `Generating ${voice} voice (${i + 1}/${chunks.length})...`;
-          log(`[TTS] POST /ai-video-editor/api/tts chunk ${i + 1}/${chunks.length} (voice=${voice}, ${chunks[i].length} chars)`);
+          $('dubStatusLabel').textContent = `Generating ${targetLang} voice (${i + 1}/${chunks.length})...`;
+          log(`[TTS] POST /ai-video-editor/api/tts chunk ${i + 1}/${chunks.length} (lang=${targetLang}, voice=${voice}, ${chunks[i].length} chars)`);
           const res = await fetch('/ai-video-editor/api/tts', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: chunks[i], voice, language: $('targetLangSelect')?.value || 'English' }),
+            body: JSON.stringify({ text: chunks[i], voice, language: targetLang }),
           });
           if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
@@ -2607,41 +2598,49 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
             $('dubStatusLabel').textContent = `TTS error: ${errMsg}`;
             return;
           }
+          const ct = String(res.headers.get('content-type') || '').toLowerCase();
+          if (ct.includes('mpeg')) {
+            audioMime = 'audio/mpeg';
+            audioExt = 'mp3';
+          }
+          activeProvider = res.headers.get('x-tts-provider') || activeProvider;
+          activeVoiceLabel = res.headers.get('x-tts-voice') || activeVoiceLabel;
           const b = await res.blob();
-          log(`[TTS] Chunk ${i + 1}/${chunks.length} HTTP 200 OK (${(b.size / 1024).toFixed(0)} KB WAV)`);
-          wavBlobs.push(b);
+          log(`[TTS] Chunk ${i + 1}/${chunks.length} HTTP 200 OK (${(b.size / 1024).toFixed(0)} KB ${audioExt.toUpperCase()}, ${activeProvider}/${activeVoiceLabel})`);
+          audioBlobs.push(b);
         }
 
-        if (wavBlobs.length === 1) {
-          setActiveDubAudio(wavBlobs[0], `AI Voice ready (${voice}, ${(wavBlobs[0].size / 1024).toFixed(0)} KB)`);
+        if (audioBlobs.length === 1) {
+          setActiveDubAudio(audioBlobs[0], `AI Voice ready (${activeVoiceLabel}, ${(audioBlobs[0].size / 1024).toFixed(0)} KB ${audioExt.toUpperCase()})`);
           return;
         }
 
         await ensureFFmpeg();
         const partFiles = [];
-        for (let i = 0; i < wavBlobs.length; i++) {
-          const fname = `tts_part_${i}.wav`;
+        for (let i = 0; i < audioBlobs.length; i++) {
+          const fname = `tts_part_${i}.${audioExt}`;
           partFiles.push(fname);
           await safeDelete(fname);
-          await ffmpeg.writeFile(fname, await fetchFile(wavBlobs[i]));
+          await ffmpeg.writeFile(fname, await fetchFile(audioBlobs[i]));
         }
+        const fullOut = `tts_full.${audioExt}`;
         await safeDelete('tts_concat.txt');
-        await safeDelete('tts_full.wav');
+        await safeDelete(fullOut);
         const listBody = partFiles.map((f) => `file '${f}'`).join('\n') + '\n';
         await ffmpeg.writeFile('tts_concat.txt', new TextEncoder().encode(listBody));
-        const cCode = await ffmpeg.exec(['-f', 'concat', '-safe', '0', '-i', 'tts_concat.txt', '-c', 'copy', 'tts_full.wav']);
+        const cCode = await ffmpeg.exec(['-f', 'concat', '-safe', '0', '-i', 'tts_concat.txt', '-c', 'copy', fullOut]);
         let mergedBlob;
         if (cCode === 0) {
-          const mergedData = await ffmpeg.readFile('tts_full.wav');
-          mergedBlob = new Blob([mergedData], { type: 'audio/wav' });
+          const mergedData = await ffmpeg.readFile(fullOut);
+          mergedBlob = new Blob([mergedData], { type: audioMime });
         } else {
-          mergedBlob = new Blob(wavBlobs, { type: 'audio/wav' });
+          mergedBlob = new Blob(audioBlobs, { type: audioMime });
         }
         for (const f of partFiles) await safeDelete(f);
         await safeDelete('tts_concat.txt');
-        await safeDelete('tts_full.wav');
-        log(`[TTS] Stitched ${wavBlobs.length} voice chunks (${(mergedBlob.size / 1024).toFixed(0)} KB WAV)`);
-        setActiveDubAudio(mergedBlob, `AI Voice ready (${wavBlobs.length} parts, ${(mergedBlob.size / 1024).toFixed(0)} KB)`);
+        await safeDelete(fullOut);
+        log(`[TTS] Stitched ${audioBlobs.length} voice chunks (${(mergedBlob.size / 1024).toFixed(0)} KB ${audioExt.toUpperCase()}, ${activeProvider}/${activeVoiceLabel})`);
+        setActiveDubAudio(mergedBlob, `AI Voice ready (${activeVoiceLabel}, ${audioBlobs.length} parts, ${(mergedBlob.size / 1024).toFixed(0)} KB)`);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`[ERR] TTS request failed: ${msg}`);
@@ -4649,7 +4648,8 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
               52 + Math.round(((i + 0.5) / prepared.length) * 30)
             );
 
-            const rawSegFile = `seg_raw_${i}.wav`;
+            const isWavSeg = ttsBuf && ttsBuf.byteLength >= 4 && ttsBuf[0] === 0x52 && ttsBuf[1] === 0x49 && ttsBuf[2] === 0x46 && ttsBuf[3] === 0x46;
+            const rawSegFile = `seg_raw_${i}.${isWavSeg ? 'wav' : 'mp3'}`;
             const fittedSegFile = `seg_fit_${i}.wav`;
             partWavNames.push(rawSegFile, fittedSegFile);
             await safeDelete(rawSegFile);
@@ -4931,7 +4931,7 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
               const stitchedName = 'ranges_stitched.mp4';
               const finalName = 'output.mp4';
               const muxOp = postOps.find((o) => o.op === 'muxAudio' && o.audio);
-              const audioName = muxOp ? 'vidhak_dub.wav' : null;
+              const audioName = muxOp ? ((muxOp.audio instanceof Uint8Array && muxOp.audio.byteLength >= 4 && muxOp.audio[0] === 0x52 && muxOp.audio[1] === 0x49 && muxOp.audio[2] === 0x46 && muxOp.audio[3] === 0x46) ? 'vidhak_dub.wav' : 'vidhak_dub.mp3') : null;
               const partNames = [];
 
               setBusy(true, `Cutting ${rangeClips.length} ranges...`, 'Stitching selected segments...', 10);
@@ -5048,7 +5048,7 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
             const inName = stagedInput || `input.${getExt(baseFile.name)}`;
             const outName = 'output.mp4';
             const muxOp = cleanOps.find((o) => o.op === 'muxAudio' && o.audio);
-            const audioName = muxOp ? 'vidhak_dub.wav' : null;
+            const audioName = muxOp ? ((muxOp.audio instanceof Uint8Array && muxOp.audio.byteLength >= 4 && muxOp.audio[0] === 0x52 && muxOp.audio[1] === 0x49 && muxOp.audio[2] === 0x46 && muxOp.audio[3] === 0x46) ? 'vidhak_dub.wav' : 'vidhak_dub.mp3') : null;
             const opNames = cleanOps.map((o) => o.op).join(' + ') || 'render';
             const trimOp = cleanOps.find((o) => o.op === 'trim');
             const reframeOp = cleanOps.find((o) => o.op === 'reframe');
