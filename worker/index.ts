@@ -465,6 +465,7 @@ VIDHAK SDK CODE GENERATION (PREFERRED FOR MULTI-STEP EDITS):
 - FUSE VIDEO OPS: Chain dependent transforms (vidhak.trim(s,e), vidhak.reframe(ratio,fit), vidhak.fade(mode,sec), vidhak.effect(name,{intensity}), vidhak.speed(rate), vidhak.loudnorm(lufs), vidhak.muxAudio(audio)) inside ONE await vidhak.pipe(clip, [...]).export('vidhak-edited.mp4') so vidhak compiles a single fast pass.
 - LIVE PROGRESS COMMENTS: Place ONLY 1-3 short top-level // > <status> comments (<=8 words) directly before each await phase so they display live to the user during execution. Write ZERO other comments (never comment inside arrays/objects or call UI code).
 - Use "story" for multi-clip timestamp stitches, or "ffmpeg" only for unsupported filters.
+- VISION / SCREENSHOTS (MISSION-CRITICAL ONLY, TOKEN-SAVING): Default to ZERO screenshots. Request a screenshot (at most 1-2 targeted timestamps) ONLY at mission-critical visual moments where metadata/transcripts cannot confirm safety—such as (1) verifying subject/head/face framing before/after a crop or aspect-ratio reframe (e.g., 9:16), (2) checking text/caption placement or overlap over a person/scene, or (3) diagnosing a visual render defect after a failed/corrupt output. Never request screenshots for trims, speed changes, loudness normalization, silence cuts, or routine edits.
 - When videoContext.videoLoaded is false, set "action" to null, outline the plan, and ask them to load a video first.
 
 Context: ${JSON.stringify(videoContext)}
