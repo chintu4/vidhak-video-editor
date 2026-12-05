@@ -2870,7 +2870,7 @@
 
       window.__vidhakWebMcp = { version: '1.0.0', tools, getState };
 
-      const mc = navigator.modelContext;
+      const mc = document.modelContext || navigator.modelContext;
       if (!mc) {
         log('[WEBMCP] Manifest & window.__vidhakWebMcp ready (navigator.modelContext not exposed in this browser).');
         return;
