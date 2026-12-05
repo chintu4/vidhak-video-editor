@@ -3965,6 +3965,16 @@
       async autoDub(text, opts = {}) {
         return await vidhak.tts(text, opts);
       },
+      cutRanges(ranges = []) {
+        const list = (Array.isArray(ranges) ? ranges : [])
+          .map((r) => {
+            const s = Math.max(0, Number(r?.start ?? r?.[0] ?? 0) || 0);
+            const e = Math.max(s + 0.15, Number(r?.end ?? r?.[1] ?? (s + 3)) || (s + 3));
+            return { start: Number(s.toFixed(2)), end: Number(e.toFixed(2)), note: r?.note || 'Cut segment' };
+          })
+          .filter((r) => r.end > r.start + 0.05);
+        return { op: 'cutRanges', ranges: list };
+      },
 
       pipe(clip, ops = []) {
         const cleanOps = (Array.isArray(ops) ? ops.flat(Infinity) : []).filter(Boolean);
@@ -4128,6 +4138,130 @@
             if (stitchOp && cleanOps.length === 1) {
               await runStoryClips({ type: 'story', clips: stitchOp.clips, outputName });
               return outputName;
+            }
+
+            const cutRangesOp = cleanOps.find((o) => o.op === 'cutRanges' && Array.isArray(o.ranges) && o.ranges.length > 0);
+            if (cutRangesOp) {
+              const postOps = cleanOps.filter((o) => o.op !== 'cutRanges' && o.op !== 'trim');
+              const rangeClips = cutRangesOp.ranges;
+              if (rangeClips.length === 0) {
+                throw new VidhakError('agent', 'cutRanges', 'No valid time ranges provided to vidhak.cutRanges().');
+              }
+
+              const inName = `input.${getExt(baseFile.name)}`;
+              const stitchedName = 'ranges_stitched.mp4';
+              const finalName = 'output.mp4';
+              const muxOp = postOps.find((o) => o.op === 'muxAudio' && o.audio);
+              const audioName = muxOp ? 'vidhak_dub.wav' : null;
+              const partNames = [];
+
+              setBusy(true, `Cutting ${rangeClips.length} ranges...`, 'Stitching selected segments...', 10);
+              window.vidhakStatus?.upsertTask('vidhak-cut-ranges', `Cutting ${rangeClips.length} ranges`, 'Rendering segments...', 14);
+              window.__vidhakLogTail = [];
+              try {
+                await ensureFFmpeg();
+                await safeDelete(inName);
+                await safeDelete(stitchedName);
+                await safeDelete(finalName);
+                if (audioName) await safeDelete(audioName);
+
+                await ffmpeg.writeFile(inName, await fetchFile(baseFile));
+                const hasAudio = await detectHasAudioStream(baseFile, false);
+
+                for (let i = 0; i < rangeClips.length; i++) {
+                  const seg = rangeClips[i];
+                  const part = `range_part_${i}.mp4`;
+                  partNames.push(part);
+                  await safeDelete(part);
+                  const partArgs = ['-ss', String(seg.start), '-to', String(seg.end), '-i', inName, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p', '-r', '30'];
+                  if (hasAudio) {
+                    partArgs.push('-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', '-ar', '44100', '-ac', '2');
+                  } else {
+                    partArgs.push('-an');
+                  }
+                  partArgs.push('-movflags', '+faststart', part);
+                  const pCode = await ffmpeg.exec(partArgs);
+                  if (pCode !== 0) {
+                    throw new VidhakError('agent', 'cutRanges', `Segment ${i + 1} cut failed (code ${pCode}).`, {
+                      stderrTail: window.__vidhakLogTail.slice(-8).join(' | '),
+                    });
+                  }
+                }
+
+                await safeDelete(inName);
+                const listTxt = partNames.map((p) => `file '${p}'`).join('\n');
+                await ffmpeg.writeFile('range_list.txt', new TextEncoder().encode(listTxt));
+                const concatCode = await ffmpeg.exec(['-f', 'concat', '-safe', '0', '-i', 'range_list.txt', '-c', 'copy', '-movflags', '+faststart', stitchedName]);
+                if (concatCode !== 0) {
+                  throw new VidhakError('agent', 'cutRanges', `Range concat failed (code ${concatCode}).`, {
+                    stderrTail: window.__vidhakLogTail.slice(-8).join(' | '),
+                  });
+                }
+
+                for (const p of partNames) await safeDelete(p);
+                await safeDelete('range_list.txt');
+
+                if (postOps.length === 0) {
+                  const outData = await ffmpeg.readFile(stitchedName);
+                  const blob = new Blob([outData], { type: 'video/mp4' });
+                  const playable = await probePlayableVideo(blob);
+                  if (!playable) {
+                    throw new VidhakError('agent', 'verify', 'Stitched range video failed playability check.');
+                  }
+                  presentEditedVideo(blob, outputName, `Cut ${rangeClips.length} ranges (${(blob.size / 1048576).toFixed(2)} MB).`);
+                  window.vidhakStatus?.finishTask('vidhak-cut-ranges', `Done — cut ${rangeClips.length} ranges.`);
+                  return blob;
+                }
+
+                if (audioName) await ffmpeg.writeFile(audioName, await fetchFile(muxOp.audio));
+                const hasCaptionsOp = postOps.some((o) => o.op === 'captions');
+                if (hasCaptionsOp && typeof buildWrappedSrt === 'function') {
+                  const srtText = buildWrappedSrt();
+                  if (srtText) {
+                    if (!cachedFontBytes) {
+                      const fontRes = await fetch('/ai-video-editor/font.ttf');
+                      if (fontRes.ok) cachedFontBytes = new Uint8Array(await fontRes.arrayBuffer());
+                    }
+                    if (cachedFontBytes) await ffmpeg.writeFile('DejaVuSans-Bold.ttf', new Uint8Array(cachedFontBytes));
+                    await ffmpeg.writeFile('captions.srt', new TextEncoder().encode(srtText));
+                  }
+                }
+
+                const hasFxOp = postOps.some((o) => o.op === 'effect' || o.op === 'fade');
+                const fxMod = hasFxOp ? await loadVidhakLazyModule('vidhak-fx') : null;
+                const postAudio = await detectHasAudioStream(null, Boolean(audioName)) || hasAudio;
+                const postPipe = vidhak.pipe(clip, postOps);
+                const postArgs = postPipe.compile(stitchedName, finalName, audioName, { hasAudio: postAudio, fxMod });
+                log(`[VIDHAK-CUT-RANGES+PIPE] ffmpeg ${postArgs.join(' ')}`);
+                const fCode = await ffmpeg.exec(postArgs);
+                if (fCode !== 0) {
+                  throw new VidhakError('agent', 'cutRanges+pipe', `Composed pipeline exited with code ${fCode}.`, {
+                    stderrTail: window.__vidhakLogTail.slice(-8).join(' | '),
+                  });
+                }
+
+                await safeDelete(stitchedName);
+                if (audioName) await safeDelete(audioName);
+                const outData = await ffmpeg.readFile(finalName);
+                const blob = new Blob([outData], { type: 'video/mp4' });
+                const playable = await probePlayableVideo(blob);
+                if (!playable) {
+                  throw new VidhakError('agent', 'verify', 'Composed cutRanges output failed playability check.');
+                }
+                presentEditedVideo(blob, outputName, `Cut ${rangeClips.length} ranges + composed ops (${(blob.size / 1048576).toFixed(2)} MB).`);
+                window.vidhakStatus?.finishTask('vidhak-cut-ranges', `Done — ${rangeClips.length} ranges + ops rendered.`);
+                return blob;
+              } catch (e) {
+                throw classifyVidhakError(e, 'cutRanges');
+              } finally {
+                await safeDelete(inName);
+                await safeDelete(stitchedName);
+                await safeDelete(finalName);
+                await safeDelete('range_list.txt');
+                for (const p of partNames) await safeDelete(p);
+                if (audioName) await safeDelete(audioName);
+                setBusy(false);
+              }
             }
 
             const inName = `input.${getExt(baseFile.name)}`;
