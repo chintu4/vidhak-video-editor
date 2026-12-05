@@ -3610,6 +3610,7 @@
       setScript(scriptText, englishText = null) {
         const clean = String(scriptText ?? '').trim().slice(0, 1600);
         if (!clean) return null;
+        if (typeof dubPanel !== 'undefined' && dubPanel) dubPanel.hidden = false;
         if ($('ttsTextInput')) $('ttsTextInput').value = clean;
         if (englishText && String(englishText).trim()) {
           latestEnglishSpeakText = String(englishText).trim().slice(0, 1600);
@@ -4270,9 +4271,10 @@
       let inStr = null;
       let esc = false;
       const outLines = [];
-      for (const line of String(src).split(/\r?\n/)) {
+      const normalizedSrc = String(src).replace(/\\n/g, '\n');
+      for (const line of normalizedSrc.split(/\r?\n/)) {
         const trimmed = line.trim();
-        if (depth === 0 && !inStr && /^\/\/\s*>\s*(.+)$/.test(trimmed)) {
+        if (!inStr && /^\/\/\s*>\s*(.+)$/.test(trimmed)) {
           const label = trimmed.replace(/^\/\/\s*>\s*/, '').trim();
           outLines.push(`vidhak.status(${JSON.stringify(label)});`);
           continue;
