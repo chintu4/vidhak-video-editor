@@ -928,6 +928,7 @@
               <button class="btn" id="transcribeBtn" type="button">Transcribe</button>
               <button class="btn btn--amber" id="suggestApplyBtn" type="button" title="Run vidhak.suggest() single suggested op">Suggest &amp; Apply</button>
               <button class="btn" id="useEditedAsBaseBtn" type="button" hidden title="Chain another edit on top of the edited video">Keep Edited as Base</button>
+              <button class="btn" id="resetOriginalBtn" type="button" hidden title="Restore the unmodified original video clip">Reset to Original</button>
             </div>
           </div>
 
@@ -1177,6 +1178,8 @@
     let ffmpegReady = false;
     let isBusy = false;
 
+    let originalFile = null;
+    let originalUrl = null;
     let baseFile = null;
     let baseUrl = null;
     let dubFile = null;
@@ -1467,6 +1470,9 @@
       baseUrl = URL.createObjectURL(file);
 
       if (!isFromEdit) {
+        if (originalUrl) URL.revokeObjectURL(originalUrl);
+        originalFile = file;
+        originalUrl = URL.createObjectURL(file);
         autoConvertedCurrent = false;
         if (editedUrl) URL.revokeObjectURL(editedUrl);
         editedBlob = null;
@@ -1474,8 +1480,11 @@
         if (tabEdited) tabEdited.disabled = true;
         setHidden(downloadBtn, true);
         setHidden(useEditedAsBaseBtn, true);
+        setHidden('resetOriginalBtn', true);
         transcriptData = null;
         setHidden('transcriptCard', true);
+      } else {
+        setHidden('resetOriginalBtn', !originalFile);
       }
 
       setHidden(dropzone, true);
@@ -1498,6 +1507,10 @@
       downloadBtn.hidden = false;
       if ($('exportWebmBtn')) $('exportWebmBtn').hidden = false;
       useEditedAsBaseBtn.hidden = false;
+      if (originalFile && blob) {
+        const stackedFile = new File([blob], editedFilename, { type: blob.type || 'video/mp4' });
+        setBaseFile(stackedFile, true);
+      }
       showTab('edited');
       videoPlayer.addEventListener('loadedmetadata', () => {
         if (activeTab === 'edited' && Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0) {
@@ -2163,8 +2176,14 @@
     useEditedAsBaseBtn.addEventListener('click', () => {
       if (!editedBlob) return;
       const nextBase = new File([editedBlob], editedFilename, { type: 'video/mp4' });
-      setBaseFile(nextBase, false);
+      setBaseFile(nextBase, true);
       appendMessage('ai', 'Promoted the edited video as your new base clip.');
+    });
+
+    $('resetOriginalBtn')?.addEventListener('click', () => {
+      if (!originalFile || isBusy) return;
+      setBaseFile(originalFile, false);
+      appendMessage('ai', 'Restored the original video clip.');
     });
 
     $('suggestApplyBtn').addEventListener('click', async () => {
