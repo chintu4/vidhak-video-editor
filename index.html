@@ -1498,6 +1498,116 @@
       }
     }
 
+async function detectHasAudioStream(fileObj, hasExternalAudio) {
+          if (hasExternalAudio) return true;
+          if (typeof videoPlayer !== 'undefined' && videoPlayer) {
+            if (videoPlayer.audioTracks && typeof videoPlayer.audioTracks.length === 'number') {
+              return videoPlayer.audioTracks.length > 0;
+            }
+            if (typeof videoPlayer.mozHasAudio === 'boolean') {
+              return videoPlayer.mozHasAudio;
+            }
+            if (typeof videoPlayer.webkitAudioDecodedByteCount === 'number' && videoPlayer.webkitAudioDecodedByteCount > 0) {
+              return true;
+            }
+          }
+          if (!fileObj) return true;
+          return new Promise((resolve) => {
+            let objUrl = null;
+            let probe = null;
+            let settled = false;
+            const cleanupAndResolve = (val) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              try {
+                if (probe) { probe.pause(); probe.removeAttribute('src'); probe.load(); }
+              } catch {}
+              if (objUrl) {
+                try { URL.revokeObjectURL(objUrl); } catch {}
+              }
+              resolve(Boolean(val));
+            };
+
+            const timer = setTimeout(() => cleanupAndResolve(true), 2500);
+            try {
+              objUrl = URL.createObjectURL(fileObj);
+              probe = document.createElement('video');
+              probe.preload = 'metadata';
+              probe.muted = true;
+              probe.onloadedmetadata = () => {
+                if (probe.audioTracks && typeof probe.audioTracks.length === 'number') {
+                  cleanupAndResolve(probe.audioTracks.length > 0);
+                  return;
+                }
+                if (typeof probe.mozHasAudio === 'boolean') {
+                  cleanupAndResolve(probe.mozHasAudio);
+                  return;
+                }
+                if (typeof probe.webkitAudioDecodedByteCount === 'number' && probe.webkitAudioDecodedByteCount > 0) {
+                  cleanupAndResolve(true);
+                  return;
+                }
+                cleanupAndResolve(true);
+              };
+              probe.onerror = () => cleanupAndResolve(false);
+              probe.src = objUrl;
+            } catch {
+              cleanupAndResolve(true);
+            }
+          });
+        }
+
+    async function sampleVideoFpsViaRvfc(videoEl, maxSamples = 10, timeoutMs = 1100) {
+      if (!videoEl || typeof videoEl.requestVideoFrameCallback !== 'function') return null;
+      return await new Promise((resolve) => {
+        let settled = false;
+        let framesSeen = 0;
+        let firstMediaTime = null;
+        let lastMediaTime = null;
+        const finish = (val) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        };
+        const timer = setTimeout(() => {
+          if (framesSeen >= 2 && firstMediaTime !== null && lastMediaTime !== null && lastMediaTime > firstMediaTime) {
+            const fpsVal = Number(((framesSeen - 1) / (lastMediaTime - firstMediaTime)).toFixed(2));
+            finish(Number.isFinite(fpsVal) && fpsVal > 0 && fpsVal <= 240 ? fpsVal : null);
+          } else {
+            finish(null);
+          }
+        }, timeoutMs);
+
+        const onFrame = (_now, metadata) => {
+          if (settled) return;
+          framesSeen++;
+          const mt = Number(metadata?.mediaTime);
+          if (Number.isFinite(mt) && mt >= 0) {
+            if (firstMediaTime === null) firstMediaTime = mt;
+            lastMediaTime = mt;
+          }
+          if (framesSeen >= maxSamples && firstMediaTime !== null && lastMediaTime !== null && lastMediaTime > firstMediaTime) {
+            const fpsVal = Number(((framesSeen - 1) / (lastMediaTime - firstMediaTime)).toFixed(2));
+            finish(Number.isFinite(fpsVal) && fpsVal > 0 && fpsVal <= 240 ? fpsVal : null);
+            return;
+          }
+          try {
+            videoEl.requestVideoFrameCallback(onFrame);
+          } catch {
+            finish(null);
+          }
+        };
+
+        try {
+          videoEl.requestVideoFrameCallback(onFrame);
+        } catch {
+          finish(null);
+        }
+      });
+    }
+
     let currentMediaProfile = null;
 
     function detectContainerAndCodecHint(fileObj) {
@@ -1527,42 +1637,28 @@
       if (!fileObj) return null;
       const { container, videoCodec, mimeType } = detectContainerAndCodecHint(fileObj);
       let durationSec = NaN;
-      try {
-        if (typeof vidhak !== 'undefined' && typeof vidhak.getDuration === 'function') {
-          const d = await vidhak.getDuration(fileObj);
-          if (Number.isFinite(d) && d > 0) durationSec = Number(d);
-        }
-      } catch {}
-      if (!Number.isFinite(durationSec) || durationSec <= 0) {
-        if (typeof probeMediaDuration === 'function') {
-          try {
-            const p = await probeMediaDuration(fileObj);
-            if (Number.isFinite(p) && p > 0) durationSec = Number(p);
-          } catch {}
-        }
+      if (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0) {
+        durationSec = Number(videoPlayer.duration);
       }
-      if (!Number.isFinite(durationSec) || durationSec <= 0) {
-        if (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0) {
-          durationSec = Number(videoPlayer.duration);
-        }
+      if ((!Number.isFinite(durationSec) || durationSec <= 0) && typeof probeMediaDuration === 'function') {
+        try {
+          const p = await probeMediaDuration(fileObj, 2500);
+          if (Number.isFinite(p) && p > 0) durationSec = Number(p);
+        } catch {}
       }
 
       let hasAudio = true;
-      try {
-        if (typeof detectHasAudioStream === 'function') {
+      if (typeof detectHasAudioStream !== 'function') {
+        log('[WARN] detectHasAudioStream is not available at module scope; defaulting hasAudio=true.');
+      } else {
+        try {
           hasAudio = Boolean(await detectHasAudioStream(fileObj, false));
-        }
-      } catch {}
+        } catch {}
+      }
 
       let fps = null;
       try {
-        const q = typeof videoPlayer?.getVideoPlaybackQuality === 'function'
-          ? videoPlayer.getVideoPlaybackQuality()
-          : null;
-        const totalFrames = Number(q?.totalVideoFrames || 0);
-        if (totalFrames > 0 && Number.isFinite(durationSec) && durationSec > 0.2) {
-          fps = Number((totalFrames / durationSec).toFixed(2));
-        }
+        fps = await sampleVideoFpsViaRvfc(videoPlayer, 10, 900);
       } catch {}
 
       const width = Number(videoPlayer?.videoWidth || 0) || null;
@@ -4364,65 +4460,7 @@
         let cleanOps = [];
         let stagedClipDurationSec = null;
 
-        async function detectHasAudioStream(fileObj, hasExternalAudio) {
-          if (hasExternalAudio) return true;
-          if (typeof videoPlayer !== 'undefined' && videoPlayer) {
-            if (videoPlayer.audioTracks && typeof videoPlayer.audioTracks.length === 'number') {
-              return videoPlayer.audioTracks.length > 0;
-            }
-            if (typeof videoPlayer.mozHasAudio === 'boolean') {
-              return videoPlayer.mozHasAudio;
-            }
-            if (typeof videoPlayer.webkitAudioDecodedByteCount === 'number' && videoPlayer.webkitAudioDecodedByteCount > 0) {
-              return true;
-            }
-          }
-          if (!fileObj) return true;
-          return new Promise((resolve) => {
-            let objUrl = null;
-            let probe = null;
-            let settled = false;
-            const cleanupAndResolve = (val) => {
-              if (settled) return;
-              settled = true;
-              clearTimeout(timer);
-              try {
-                if (probe) { probe.pause(); probe.removeAttribute('src'); probe.load(); }
-              } catch {}
-              if (objUrl) {
-                try { URL.revokeObjectURL(objUrl); } catch {}
-              }
-              resolve(Boolean(val));
-            };
-
-            const timer = setTimeout(() => cleanupAndResolve(true), 2500);
-            try {
-              objUrl = URL.createObjectURL(fileObj);
-              probe = document.createElement('video');
-              probe.preload = 'metadata';
-              probe.muted = true;
-              probe.onloadedmetadata = () => {
-                if (probe.audioTracks && typeof probe.audioTracks.length === 'number') {
-                  cleanupAndResolve(probe.audioTracks.length > 0);
-                  return;
-                }
-                if (typeof probe.mozHasAudio === 'boolean') {
-                  cleanupAndResolve(probe.mozHasAudio);
-                  return;
-                }
-                if (typeof probe.webkitAudioDecodedByteCount === 'number' && probe.webkitAudioDecodedByteCount > 0) {
-                  cleanupAndResolve(true);
-                  return;
-                }
-                cleanupAndResolve(true);
-              };
-              probe.onerror = () => cleanupAndResolve(false);
-              probe.src = objUrl;
-            } catch {
-              cleanupAndResolve(true);
-            }
-          });
-        }
+        
 
         return {
           compile(inName, outName, audioName = null, { hasAudio = true, fxMod = null } = {}) {
