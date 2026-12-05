@@ -3783,7 +3783,22 @@
       },
 
       async tts(text, opts = {}) {
-        const clean = String(text || '').trim().slice(0, 1400);
+        let spokenText = text;
+        let resolvedOpts = (opts && typeof opts === 'object' && !Array.isArray(opts) && !(opts instanceof Uint8Array) && !(opts instanceof ArrayBuffer))
+          ? { ...opts }
+          : {};
+        if (typeof text === 'string' && typeof opts === 'string' && opts.trim().length > 0) {
+          const maybeLang = text.trim();
+          const isShortLangTag = maybeLang.length <= 16 && !/[\s.!?।]/.test(maybeLang);
+          if (isShortLangTag && opts.trim().length > maybeLang.length) {
+            spokenText = opts;
+            if (!resolvedOpts.lang && !resolvedOpts.language) {
+              resolvedOpts.lang = maybeLang;
+            }
+          }
+        }
+        opts = resolvedOpts;
+        const clean = String(spokenText || '').trim().slice(0, 1400);
         if (!clean) return null;
         const id = 'vidhak-tts';
         window.vidhakStatus?.upsertTask(id, 'Synthesizing AI voiceover', opts.voice || 'troy', 35);
