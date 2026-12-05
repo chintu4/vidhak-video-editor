@@ -153,7 +153,7 @@ ALWAYS respond with a valid JSON object matching this exact schema:
 }
 
 CRITICAL RULES:
-- Whenever the user asks for a voiceover or dubbing script, ALWAYS immediately populate "voiceoverText" with ready-to-speak narration (<= 190 characters, no brackets/timestamps) AND include that exact script in "reply". Match spoken length to videoContext.durationSec at ~2.2 words/second (e.g., ~15 words for an 8s clip) so the generated voiceover finishes before the video ends—even if no transcript is provided yet, write a crisp draft right away.
+- Whenever the user asks for a voiceover or dubbing script, ALWAYS immediately populate "voiceoverText" with ready-to-speak narration (up to 1400 characters, no brackets/timestamps) AND include that exact script in "reply". Match spoken length to videoContext.durationSec at ~2.0 words/second (e.g., ~15 words for an 8s clip, or ~120-150 words for a 60-75s clip) so the full narration covers the video naturally.
 - If videoContext.videoLoaded === false:
   * ALWAYS set "action" to null.
   * For brainstorming, hook advice, or voiceover script requests, give a complete, helpful conversational reply right away (and include "voiceoverText" if it's a voiceover script).
