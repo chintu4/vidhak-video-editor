@@ -1025,7 +1025,8 @@
       </div>
 
       <form class="chat-form" id="chatForm">
-        <input class="chat-input" id="chatInput" type="text" placeholder="Cut silences, story arc, or 9:16..." autocomplete="off" />
+        <button class="btn" id="chatUploadBtn" type="button" title="Upload a video clip to edit" style="padding:8px 10px;white-space:nowrap">Upload</button>
+        <input class="chat-input" id="chatInput" type="text" placeholder="Cut silences, story arc, @auto, or 9:16..." autocomplete="off" />
         <button class="btn" id="chatCancelBtn" type="button" hidden title="Cancel running video task" style="border-color:rgba(239,68,68,0.45);color:#fca5a5">Cancel</button>
         <button class="btn" id="queuePromptBtn" type="button" hidden title="Add prompt to queue to run next">Queue</button>
         <button class="btn btn--amber" id="sendChatBtn" type="submit">Send Now</button>
@@ -2521,9 +2522,18 @@
     }
 
     async function sendChat(promptText, directiveText = '') {
-      const text = promptText.trim();
-      if (!text || isBusy) return;
-      const apiContent = String(directiveText || '').trim() || text;
+      const rawTrimmed = String(promptText || '').trim();
+      if (!rawTrimmed || isBusy) return;
+      const hasAutoTag = /(?:^|\s)@auto\b/i.test(rawTrimmed);
+      const cleanedPrompt = rawTrimmed.replace(/(?:^|\s)@auto\b/gi, ' ').replace(/\s+/g, ' ').trim();
+      const text = hasAutoTag
+        ? (cleanedPrompt ? `${cleanedPrompt} (with @auto: analyze the video and choose the best edits, pacing, framing, and audio polish)` : '@auto — analyze this video and apply the best edits')
+        : rawTrimmed;
+      const autoDirective = hasAutoTag
+        ? `${cleanedPrompt ? `${cleanedPrompt}
+` : ''}The user invoked @auto: inspect the loaded video context (duration, resolution, aspect ratio, silences, transcript, and frames if available) and propose the single best edit plan to maximize quality, pacing, framing, and audio clarity.`
+        : '';
+      const apiContent = String(directiveText || autoDirective || text).trim();
       appendMessage('user', text);
       const userTurnIdx = chatHistory.length;
       chatHistory.push({ role: 'user', content: apiContent });
@@ -3356,6 +3366,12 @@
     chatInput?.addEventListener('input', syncQueueButtonVisibility);
     chatInput?.addEventListener('focus', syncQueueButtonVisibility);
     chatInput?.addEventListener('blur', () => setTimeout(syncQueueButtonVisibility, 120));
+
+    $('chatUploadBtn')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (isBusy) return;
+      fileInput?.click();
+    });
 
     $('queuePromptBtn')?.addEventListener('click', () => {
       const val = (chatInput.value || '').trim();
