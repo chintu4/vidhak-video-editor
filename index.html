@@ -2378,10 +2378,11 @@
             (!hasSpeechTranscript && /story|scene|what is in|about|describe|script|voiceover|narrat/.test(text.toLowerCase()))
           )
         );
-        if (needsMissionVision && typeof vidhak?.captureCriticalFrames === 'function') {
+        const sdkRef = (typeof vidhak !== 'undefined') ? vidhak : window.vidhak;
+        if (needsMissionVision && typeof sdkRef?.captureCriticalFrames === 'function') {
           const dur = Number(videoPlayer.duration || 0);
           const probes = dur > 0 ? [Number((dur * 0.2).toFixed(2)), Number((dur * 0.6).toFixed(2))] : [0];
-          const grabbed = await vidhak.captureCriticalFrames(probes, text);
+          const grabbed = await sdkRef.captureCriticalFrames(probes, text);
           visionFrames = (Array.isArray(grabbed) ? grabbed : [])
             .slice(0, 2)
             .filter((f) => typeof f?.dataUrl === 'string' && f.dataUrl.startsWith('data:image/jpeg;base64,'))
