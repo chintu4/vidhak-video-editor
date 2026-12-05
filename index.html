@@ -1684,22 +1684,37 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
     async function buildMediaProfile(fileObj, isEdited = false) {
       if (!fileObj) return null;
       const { container, videoCodec, mimeType } = detectContainerAndCodecHint(fileObj);
-      let durationSec = NaN;
-      if (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0) {
-        durationSec = Number(videoPlayer.duration);
-      }
-      if ((!Number.isFinite(durationSec) || durationSec <= 0) && typeof probeMediaDuration === 'function') {
-        try {
-          const p = await probeMediaDuration(fileObj, 2500);
-          if (Number.isFinite(p) && p > 0) durationSec = Number(p);
-        } catch {}
-      }
+      const durationSec = await new Promise((resolve) => {
+        if (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0) {
+          return resolve(Number(videoPlayer.duration));
+        }
+        let settled = false;
+        const done = (val) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        };
+        const timer = setTimeout(() => {
+          if (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0) {
+            return done(Number(videoPlayer.duration));
+          }
+          done(NaN);
+        }, 3000);
+        if (videoPlayer && typeof videoPlayer.addEventListener === 'function') {
+          videoPlayer.addEventListener('loadedmetadata', () => {
+            done(Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0 ? Number(videoPlayer.duration) : NaN);
+          }, { once: true });
+        } else {
+          done(NaN);
+        }
+      });
 
       const audioPromise = (typeof detectHasAudioStream !== 'function')
         ? (log('[WARN] detectHasAudioStream is not available at module scope; defaulting hasAudio=true.'), Promise.resolve(true))
         : Promise.resolve().then(() => detectHasAudioStream(fileObj, false)).then((v) => Boolean(v)).catch(() => true);
 
-      const fpsPromise = Promise.resolve().then(() => sampleVideoFpsViaRvfc(videoPlayer, 10, 450)).catch(() => null);
+      const fpsPromise = Promise.resolve().then(() => sampleVideoFpsViaRvfc(videoPlayer, 10, 950)).catch(() => null);
 
       const [hasAudio, fps] = await Promise.all([audioPromise, fpsPromise]);
 
