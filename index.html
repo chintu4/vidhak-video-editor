@@ -2742,7 +2742,8 @@
       "ask_copilot",
       "transcribe_video",
       "burn_captions",
-      "generate_voiceover"
+      "generate_voiceover",
+      "get_domain_knowledge"
     ]
   }
 
@@ -2865,6 +2866,35 @@
             $('generateTtsBtn')?.click();
             return { content: [{ type: 'text', text: JSON.stringify({ ok: true, startedTts: true }) }] };
           },
+        },
+        {
+          name: 'get_domain_knowledge',
+          description: 'Return structured video-editing domain rules covering aspect ratios/safe zones, keyframe vs re-encode cuts, pacing/story arcs, audio loudness/ducking, captions, and browser WASM constraints.',
+          inputSchema: { type: 'object', properties: {} },
+          execute: async () => ({
+            content: [{
+              type: 'text',
+              text: JSON.stringify({
+                aspectRatios: {
+                  '9:16': 'Vertical shorts/Reels/TikTok (e.g. 720x1280 or 1080x1920); keep text out of top 15% and bottom 20% UI safe zones.',
+                  '16:9': 'Landscape widescreen (e.g. 1280x720 or 1920x1080) for YouTube and desktop.',
+                  '4:5': 'Vertical social feed portrait.',
+                  '1:1': 'Square format.',
+                  fitModes: { crop: 'Fill & crop excess edges', pad: 'Fit inside frame with letterbox/pillarbox bars' }
+                },
+                cuttingAndPacing: {
+                  streamCopy: 'Fast (-c copy) but snaps to keyframes; re-encode (libx264 + yuv420p + faststart) for frame accuracy and filter chains.',
+                  pacing: 'Hook early (first 1-3s), remove dead-air silences, structure into Hook -> Context -> Core Value -> Takeaway.',
+                  tempo: 'Video tempo via setpts=(1/speed)*PTS; audio tempo via atempo (0.5-2.0 per stage).'
+                },
+                audioAndCaptions: {
+                  loudness: 'Target ~ -14 LUFS with true peak <= -1.0 dBTP; duck background audio under voiceovers.',
+                  captions: 'Keep lines concise (~25-35 chars), high contrast, exported as .SRT or burned via libass.'
+                },
+                browserWasm: 'Runs locally in browser worker/memory; clean up virtual FS files after every operation.'
+              }, null, 2)
+            }]
+          }),
         },
       ];
 
