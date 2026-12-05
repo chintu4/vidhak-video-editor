@@ -1083,6 +1083,7 @@
     let transcriptData = null;
     let autoConvertedCurrent = false;
     const chatHistory = [];
+    let activeChatSummary = '';
 
     const RATIO_DIMS = {
       '9:16': [720, 1280],
@@ -2155,7 +2156,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             messages: chatHistory.slice(-10),
-            conversationSummary: activeChatSummary || null,
+            conversationSummary: (typeof activeChatSummary === 'string' && activeChatSummary) ? activeChatSummary : null,
             summarizeTokenThreshold: 700,
             videoContext,
           }),
@@ -3158,7 +3159,6 @@
       return origAppendMessage(role, text, action, voiceoverText);
     };
 
-    let activeChatSummary = '';
     const promptQueue = [];
     let isDrainingQueue = false;
 
