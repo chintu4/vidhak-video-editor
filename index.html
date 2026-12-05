@@ -872,6 +872,7 @@
               <select id="dubSyncMode" aria-label="Voiceover Duration Fit" title="How to handle voiceover length vs video length" style="padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);font-size:12px">
                 <option value="auto" selected>Sync: Auto (Fit / Hold)</option>
                 <option value="fit-audio">Sync: Stretch Audio (atempo)</option>
+                <option value="loop-video">Sync: Loop Video to Audio</option>
                 <option value="hold-video">Sync: Hold Last Frame (tpad)</option>
                 <option value="trim-audio">Sync: Trim Audio to Video</option>
               </select>
@@ -2571,13 +2572,20 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
         return;
       }
       const hasNonLatin = /[^\x00-\x7F]/.test(text);
+      const isArabicText = /[\u0600-\u06FF]/.test(text);
       let speakSource = text;
-      if (hasNonLatin) {
+      if (hasNonLatin && !isArabicText) {
         if (latestEnglishSpeakText) {
           speakSource = latestEnglishSpeakText;
+          const warnMsg = 'Note: Built-in Orpheus TTS currently supports English & Arabic only — speaking the English companion track while keeping your script in the editor. Upload native audio for Hindi/other languages.';
+          $('dubStatusLabel').textContent = warnMsg;
+          appendMessage('ai', warnMsg);
           log('[TTS] Non-English script kept in editor; using English spoken track for Orpheus TTS.');
         } else {
-          log('[TTS] Warning: Non-English characters detected — Orpheus V1 TTS is English-only; use Upload Audio for native non-English voiceovers or Translate Script.');
+          const warnMsg = 'Warning: Built-in Orpheus TTS supports English & Arabic only (not Hindi/Devanagari yet). Use Upload Audio for native Hindi voiceovers, or translate to English first.';
+          $('dubStatusLabel').textContent = warnMsg;
+          appendMessage('ai', warnMsg);
+          log('[TTS] Warning: Non-English characters detected — Orpheus V1 TTS is English/Arabic-only; use Upload Audio for native non-English voiceovers.');
         }
       }
       const chunks = splitTextForTts(speakSource, 185);
@@ -2718,6 +2726,18 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
             '-map', '0:v:0', '-map', '1:a:0',
             '-c:v', 'copy', '-af', atempoChain, '-c:a', 'aac', '-ar', '44100', '-ac', '2',
             '-t', videoDur.toFixed(3), '-movflags', '+faststart', 'dubbed.mp4',
+          ];
+        } else if (hasBothDurs && audioDur > videoDur + 0.15 && effectiveMode === 'loop-video') {
+          const loopCount = Math.ceil(audioDur / videoDur);
+          policySummary = `Narration (${audioDur.toFixed(1)}s) is longer than video (${videoDur.toFixed(1)}s) — looped video (~${loopCount}x) to match full narration.`;
+          log(`[DUB] ${policySummary}`);
+          setBusy(true, 'Looping video to match narration...', `Repeating ${videoDur.toFixed(1)}s clip to ${audioDur.toFixed(1)}s...`, 35);
+          muxArgs = [
+            '-stream_loop', '-1', '-i', vIn, '-i', aIn,
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-ar', '44100', '-ac', '2',
+            '-t', audioDur.toFixed(3), '-movflags', '+faststart', 'dubbed.mp4',
           ];
         } else if (hasBothDurs && audioDur > videoDur + 0.15 && effectiveMode === 'hold-video') {
           const holdSec = Math.max(0.1, Number((audioDur - videoDur).toFixed(2)));
@@ -5229,8 +5249,8 @@ async function detectHasAudioStream(fileObj, hasExternalAudio) {
             throw new VidhakError('agent', 'sandbox', 'Blocked unsafe identifier, import(), or property in generated vidhak script.');
           }
 
-          const barePipeCalls = (codeNoComments.match(/\bvidhak\.pipe\s*\(/g) || []).length;
-          const chainedExportCalls = (codeNoComments.match(/\bvidhak\.pipe\s*\([\s\S]*?\)\s*\.\s*export\s*\(/g) || []).length;
+          const barePipeCalls = (codeStripped.match(/\bvidhak\.pipe\s*\(/g) || []).length;
+          const chainedExportCalls = (codeStripped.match(/\bvidhak\.pipe\s*\([\s\S]*?\)\s*\.\s*export\s*\(/g) || []).length;
           if (barePipeCalls > 0 && barePipeCalls !== chainedExportCalls) {
             throw new VidhakError('agent', 'pipe', 'Every vidhak.pipe(...) call must chain .export(...) — combine ops into one pipe().export(...) pipeline.');
           }
