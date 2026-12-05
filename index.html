@@ -3651,12 +3651,40 @@
       return stages;
     }
 
+    const _vidhakModCache = new Map();
+    async function loadVidhakModule(modName) {
+      if (_vidhakModCache.has(modName)) return _vidhakModCache.get(modName);
+      const globalKey = modName === 'fx' ? 'VidhakFxModule' : 'VidhakMaskModule';
+      if (window[globalKey]) return window[globalKey];
+      const p = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = `/ai-video-editor/vidhak-${modName}.js`;
+        s.async = true;
+        s.onload = () => resolve(window[globalKey] || null);
+        s.onerror = () => reject(new Error(`Failed loading vidhak-${modName}.js`));
+        document.head.appendChild(s);
+      });
+      _vidhakModCache.set(modName, p);
+      return p;
+    }
+
     const vidhak = {
       status(msg) {
         const clean = String(msg || '').trim();
         if (!clean) return;
         window.vidhakStatus?.upsertTask('vidhak-sdk', clean, 'Live step', null);
         log(`[STEP] ${clean}`);
+      },
+      async loadModule(modName) {
+        return loadVidhakModule(modName);
+      },
+      async behindSubjectText(text, opts = {}) {
+        const mod = await loadVidhakModule('mask');
+        const plan = mod?.planBehindSubjectText
+          ? mod.planBehindSubjectText(videoPlayer, text, opts)
+          : { layerMode: 'behind-subject', text: String(text || ''), requiresSegmentationMask: true };
+        log(`[MASK] ${plan.summary || 'Planned behind-subject text'}`);
+        return plan;
       },
       addConversation(text) {
         const clean = String(text ?? '').trim();
@@ -4063,6 +4091,9 @@
               );
             }
 
+            if (cleanOps.some((o) => o.op === 'effect' || o.op === 'fade')) {
+              try { await loadVidhakModule('fx'); } catch {}
+            }
             setBusy(true, `vidhak single-pass: ${opNames}`, 'Compiling fused FFmpeg pipeline...', 10);
             window.vidhakStatus?.upsertTask('vidhak-pipe', `Single-pass render (${opNames})`, 'Detecting audio & compiling graph...', 12);
             window.__vidhakLogTail = [];
