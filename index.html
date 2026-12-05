@@ -2492,9 +2492,11 @@
       if (!text || isBusy) return;
       const apiContent = String(directiveText || '').trim() || text;
       appendMessage('user', text);
+      const userTurnIdx = chatHistory.length;
       chatHistory.push({ role: 'user', content: apiContent });
       chatInput.value = '';
       sendChatBtn.disabled = true;
+      let copilotOk = false;
 
       const thinkingEl = appendMessage('ai', 'Drafting your edit plan...');
       window.vidhakStatus?.upsertTask('copilot', 'AI Copilot drafting edit plan...', 'Analyzing clip & prompt', null);
@@ -2589,14 +2591,21 @@
         } else if (data.action) {
           appendMessage('ai', '', data.action, data.voiceoverText || null);
         }
+        copilotOk = true;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(`[ERR] Copilot network/client error: ${msg}`);
         thinkingEl.className = 'msg msg--error';
         thinkingEl.textContent = `Error: ${msg}`;
-        chatHistory.pop();
+        if (userTurnIdx >= 0 && userTurnIdx < chatHistory.length && chatHistory[userTurnIdx]?.role === 'user') {
+          chatHistory.splice(userTurnIdx, 1);
+        }
       } finally {
-        window.vidhakStatus?.finishTask('copilot', 'Edit plan ready — review and click Apply when ready.');
+        if (copilotOk) {
+          window.vidhakStatus?.finishTask('copilot', 'Edit plan ready — review and click Apply when ready.');
+        } else {
+          window.vidhakStatus?.failTask('copilot', 'Copilot request did not complete.');
+        }
         sendChatBtn.disabled = isBusy;
         if (!isBusy && typeof promptQueue !== 'undefined' && Array.isArray(promptQueue) && promptQueue.length > 0 && typeof drainPromptQueue === 'function') {
           setTimeout(() => { drainPromptQueue(); }, 120);
@@ -3571,24 +3580,24 @@
         }
       },
       setScript(scriptText, englishText = null) {
-        const clean = String(scriptText ?? '').trim().slice(0, 1600);
+        const clean = String(scriptText ?? '').trim().slice(0, 1400);
         if (!clean) return null;
         if (typeof dubPanel !== 'undefined' && dubPanel) dubPanel.hidden = false;
         if ($('ttsTextInput')) $('ttsTextInput').value = clean;
         if (englishText && String(englishText).trim()) {
-          latestEnglishSpeakText = String(englishText).trim().slice(0, 1600);
+          latestEnglishSpeakText = String(englishText).trim().slice(0, 1400);
         }
         log(`[VIDHAK-SCRIPT] Staged narration script (${clean.length} chars)`);
         return clean;
       },
       appendScript(scriptText, englishText = null) {
         const existing = $('ttsTextInput') ? String($('ttsTextInput').value || '').trim() : '';
-        const merged = [existing, String(scriptText ?? '').trim()].filter(Boolean).join(' ').slice(0, 1600);
+        const merged = [existing, String(scriptText ?? '').trim()].filter(Boolean).join(' ').slice(0, 1400);
         if (!merged) return null;
         if ($('ttsTextInput')) $('ttsTextInput').value = merged;
         if (englishText && String(englishText).trim()) {
           const prevEn = String(latestEnglishSpeakText || '').trim();
-          latestEnglishSpeakText = [prevEn, String(englishText).trim()].filter(Boolean).join(' ').slice(0, 1600);
+          latestEnglishSpeakText = [prevEn, String(englishText).trim()].filter(Boolean).join(' ').slice(0, 1400);
         }
         log(`[VIDHAK-SCRIPT] Appended full-video script segment (total ${merged.length} chars)`);
         return merged;
@@ -3897,11 +3906,27 @@
           .filter((r) => r.end > r.start + 0.05);
         return { op: 'cutRanges', ranges: list };
       },
-      loop(times = 2, maxDurationSec = null) {
+      async loop(times = 2, maxDurationSec = null) {
+        if (!baseFile) {
+          throw new VidhakError('user', 'loop', 'Load a video clip before looping.', {
+            userHint: 'Load or upload a video clip first so its actual duration can be measured.',
+          });
+        }
         const count = Math.max(1, Math.min(30, Math.round(Number(times) || 2)));
-        const dur = (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0)
-          ? Number(videoPlayer.duration)
-          : 7.8;
+        let dur = NaN;
+        try {
+          dur = await vidhak.getDuration(baseFile);
+        } catch {}
+        if (!Number.isFinite(dur) || dur <= 0) {
+          dur = (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0)
+            ? Number(videoPlayer.duration)
+            : NaN;
+        }
+        if (!Number.isFinite(dur) || dur <= 0) {
+          throw new VidhakError('user', 'loop', 'Video metadata is not ready yet.', {
+            userHint: 'Wait a moment for the video clip metadata to finish loading, then try looping again.',
+          });
+        }
         const cap = (typeof maxDurationSec === 'number' && Number.isFinite(maxDurationSec) && maxDurationSec > 0)
           ? Number(maxDurationSec)
           : null;
@@ -4316,26 +4341,31 @@
 
     function compileVidhakStatusComments(src) {
       let depth = 0;
-      let inStr = null;
-      let esc = false;
+      let inTemplate = false;
       const outLines = [];
-      const normalizedSrc = String(src).replace(/\\n/g, '\n');
-      for (const line of normalizedSrc.split(/\r?\n/)) {
+      for (const line of String(src).split(/\r?\n/)) {
         const trimmed = line.trim();
-        if (!inStr && /^\/\/\s*>\s*(.+)$/.test(trimmed)) {
+        if (!inTemplate && depth === 0 && /^\/\/\s*>\s*(.+)$/.test(trimmed)) {
           const label = trimmed.replace(/^\/\/\s*>\s*/, '').trim();
           outLines.push(`vidhak.status(${JSON.stringify(label)});`);
           continue;
         }
+        let lineQuote = null;
+        let esc = false;
         for (let i = 0; i < line.length; i++) {
           const ch = line[i];
-          if (inStr) {
+          if (lineQuote) {
             if (esc) { esc = false; }
             else if (ch === '\\') { esc = true; }
-            else if (ch === inStr) { inStr = null; }
+            else if (ch === lineQuote) { lineQuote = null; }
+          } else if (inTemplate) {
+            if (esc) { esc = false; }
+            else if (ch === '\\') { esc = true; }
+            else if (ch === '`') { inTemplate = false; }
           } else {
             if (ch === '/' && line[i + 1] === '/') break;
-            if (ch === "'" || ch === '"' || ch === '`') { inStr = ch; }
+            if (ch === "'" || ch === '"') { lineQuote = ch; }
+            else if (ch === '`') { inTemplate = true; }
             else if (ch === '(' || ch === '[' || ch === '{') { depth++; }
             else if (ch === ')' || ch === ']' || ch === '}') { depth = Math.max(0, depth - 1); }
           }
@@ -4386,18 +4416,29 @@
         const code = String(action.code || '').trim();
         if (!code) throw new VidhakError('agent', 'parse', 'Empty vidhak pipeline.');
 
-        const blocked = /\b(window|document|globalThis|self|top|parent|frames|navigator|location|fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|cookie|eval|Function|constructor|prototype|__proto__|this|Worker|SharedWorker)\b/;
-        if (blocked.test(code)) {
-          throw new VidhakError('agent', 'sandbox', 'Blocked unsafe identifier or property in generated vidhak script.');
+        if (window.__vidhakPipelineActive) {
+          throw new VidhakError('user', 'concurrency', 'Another vidhak pipeline is already running. Click Cancel to stop it first.');
         }
+        window.__vidhakPipelineActive = true;
+        if ($('chatCancelBtn')) $('chatCancelBtn').hidden = false;
+        try {
+          const codeNoComments = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\r\n]*/g, '$1');
+          const blocked = /\b(window|document|globalThis|self|top|parent|frames|navigator|location|fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|cookie|eval|Function|constructor|prototype|__proto__|this|Worker|SharedWorker)\b|\bimport\s*\(/;
+          if (blocked.test(codeNoComments)) {
+            throw new VidhakError('agent', 'sandbox', 'Blocked unsafe identifier, import(), or property in generated vidhak script.');
+          }
 
-        const compiledCode = compileVidhakStatusComments(code);
-        window.vidhakStatus?.upsertTask('vidhak-sdk', attempt > 0 ? 'Running repaired vidhak script' : 'Running vidhak script', 'Executing abstracted pipeline...', 15);
-        const sdk = (typeof vidhak !== 'undefined') ? vidhak : window.vidhak;
-        if (!sdk) throw new VidhakError('user', 'runtime', 'vidhak runtime is not initialized yet.');
-        const runner = new Function('vidhak', `return (async () => { "use strict";\n${compiledCode}\n})();`);
-        await runner(sdk);
-        window.vidhakStatus?.finishTask('vidhak-sdk', 'vidhak pipeline completed.');
+          const compiledCode = compileVidhakStatusComments(code);
+          window.vidhakStatus?.upsertTask('vidhak-sdk', attempt > 0 ? 'Running repaired vidhak script' : 'Running vidhak script', 'Executing abstracted pipeline...', 15);
+          const sdk = (typeof vidhak !== 'undefined') ? vidhak : window.vidhak;
+          if (!sdk) throw new VidhakError('user', 'runtime', 'vidhak runtime is not initialized yet.');
+          const runner = new Function('vidhak', `return (async () => { "use strict";\n${compiledCode}\n})();`);
+          await runner(sdk);
+          window.vidhakStatus?.finishTask('vidhak-sdk', 'vidhak pipeline completed.');
+        } finally {
+          window.__vidhakPipelineActive = false;
+          if ($('chatCancelBtn')) $('chatCancelBtn').hidden = !isBusy;
+        }
       } catch (err) {
         const vErr = classifyVidhakError(err, 'runVidhakAction');
 
